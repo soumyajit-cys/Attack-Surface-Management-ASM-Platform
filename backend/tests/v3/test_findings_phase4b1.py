@@ -94,7 +94,7 @@ class TestPatchFinding:
         )
         assert resp.status_code == 200
         assert resp.json()["status"] == "in_progress"
-        assert resp.json()["version"] == f.version + 1
+        assert resp.json()["version"] == 2
 
     def test_patch_missing_if_match(self, finding, client):
         org, user, f = finding
