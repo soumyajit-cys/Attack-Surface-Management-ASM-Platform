@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from app.core.errors import ForbiddenError, BadRequestError as ValidationError
+from app.core.errors import ForbiddenError, ValidationError
 
 
 class FindingStatus(str, Enum):
