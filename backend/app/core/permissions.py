@@ -17,6 +17,9 @@ class Permission(str, Enum):
     ASSET_READ = "asset:read"
     ASSET_WRITE = "asset:write"
     FINDING_READ = "finding:read"
+    FINDING_TRIAGE = "finding:triage"
+    FINDING_ACCEPT_RISK = "finding:accept_risk"
+    FINDING_ASSIGN = "finding:assign"
     SCAN_READ = "scan:read"
     SCAN_CREATE = "scan:create"
     POLICY_MANAGE = "policy:manage"
@@ -40,6 +43,7 @@ _ANALYST_PERMISSIONS = _READ_PERMISSIONS | frozenset(
         Permission.SCAN_CREATE,
         Permission.POLICY_MANAGE,
         Permission.REPORT_EXPORT,
+        Permission.FINDING_TRIAGE,
     }
 )
 

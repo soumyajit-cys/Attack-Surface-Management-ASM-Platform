@@ -1,0 +1,202 @@
+"""Phase 4b.1 tests: finding state machine, PATCH API, optimistic locking."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def finding(db, org_factory):
+    from models.finding import Finding
+    from models.asset import Asset
+
+    org, user = org_factory("f4b1-org", "f4b1user", "f4b1@example.com")
+    asset = Asset(organization_id=org.id, name="f4b1-asset")
+    db.add(asset)
+    db.flush()
+    f = Finding(
+        organization_id=org.id,
+        asset_id=asset.id,
+        title="Test finding",
+        severity="high",
+        category="test",
+        dedupe_key="test:f4b1",
+        status="open",
+        version=1,
+    )
+    db.add(f)
+    db.commit()
+    return org, user, f
+
+
+class TestStateMachine:
+    def test_valid_transition_open_to_in_progress(self):
+        from services.findings.state_machine import validate_transition
+
+        validate_transition("open", "in_progress")  # should not raise
+
+    def test_valid_transition_open_to_resolved(self):
+        from services.findings.state_machine import validate_transition
+
+        validate_transition("open", "resolved")
+
+    def test_valid_transition_open_to_false_positive(self):
+        from services.findings.state_machine import validate_transition
+
+        validate_transition("open", "false_positive")
+
+    def test_valid_transition_open_to_accepted_risk(self):
+        from services.findings.state_machine import validate_transition
+
+        validate_transition("open", "accepted_risk")
+
+    def test_invalid_transition_resolved_to_accepted_risk(self):
+        from services.findings.state_machine import validate_transition
+        from app.core.errors import ValidationError
+
+        with pytest.raises(ValidationError):
+            validate_transition("resolved", "accepted_risk")
+
+    def test_invalid_transition_false_positive_to_resolved(self):
+        from services.findings.state_machine import validate_transition
+        from app.core.errors import ValidationError
+
+        with pytest.raises(ValidationError):
+            validate_transition("false_positive", "resolved")
+
+    def test_reopen_resolved_to_open(self):
+        from services.findings.state_machine import validate_transition
+
+        validate_transition("resolved", "open")
+
+    def test_requires_justification(self):
+        from services.findings.state_machine import requires_justification
+
+        assert requires_justification("false_positive") is True
+        assert requires_justification("accepted_risk") is True
+        assert requires_justification("resolved") is False
+        assert requires_justification("open") is False
+
+    def test_requires_approver(self):
+        from services.findings.state_machine import requires_approver
+
+        assert requires_approver("accepted_risk") is True
+        assert requires_approver("false_positive") is False
+
+
+class TestPatchFinding:
+    def test_patch_status_success(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "in_progress"
+        assert resp.json()["version"] == f.version + 1
+
+    def test_patch_missing_if_match(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 428
+
+    def test_patch_stale_version(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress"},
+            headers={"If-Match": '"999"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 409
+
+    def test_patch_invalid_transition(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        # Move to resolved first
+        client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "resolved"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        # Try invalid transition resolved -> accepted_risk
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "accepted_risk", "justification": "test"},
+            headers={"If-Match": '"2"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 422
+
+    def test_patch_accepted_risk_requires_justification(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "accepted_risk"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 422
+
+    def test_patch_cross_tenant(self, finding, client, org_factory):
+        org, user, f = finding
+        org2, user2 = org_factory("other-org", "otheruser", "other@example.com")
+        token2 = _get_token_for_user(client, user2)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token2}"},
+        )
+        assert resp.status_code == 404
+
+    def test_patch_unknown_field(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress", "unknown_field": "value"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 422
+
+    def test_patch_assignment_same_org(self, finding, client, org_factory):
+        org, user, f = finding
+        org2, user2 = org_factory("assign-org", "assignuser", "assign@example.com")
+        # user2 is in different org, so should fail
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"assigned_to": user2.id},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 404
+
+    def test_patch_assignment_cross_org_rejected(self, finding, client, org_factory):
+        org, user, f = finding
+        org2, user2 = org_factory("cross-org", "crossuser", "cross@example.com")
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"assigned_to": user2.id},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 404
+
+
+def _get_token(client, user):
+    from app.core.security import create_access_token
+
+    return create_access_token(user.id, user.organization_id, user.role)
+
+
+def _get_token_for_user(client, user):
+    from app.core.security import create_access_token
+
+    return create_access_token(user.id, user.organization_id, user.role)
+PYEOF
+echo "Done"

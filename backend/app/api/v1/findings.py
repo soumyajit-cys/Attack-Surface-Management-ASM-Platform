@@ -1,9 +1,19 @@
 """``/api/v1/findings`` -- findings listener with pagination + filtering."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Header
+from datetime import datetime, timezone
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from models.finding import Finding
+from services.findings.state_machine import (
+    FindingStatus,
+    validate_transition,
+    requires_justification,
+    requires_approver,
+    STATUS_PERMISSIONS,
+)
+from app.core.permissions import Permission
 
 from app.core.permissions import Permission
 from app.api.deps import Principal, current_principal, require_permissions_dep
@@ -106,4 +116,172 @@ async def get_finding(
         "cvss_score": getattr(finding, "cvss_score", None),
         "created_at": finding.created_at,
         "updated_at": finding.updated_at,
+    }
+
+
+@router.patch("/{finding_id}")
+async def patch_finding(
+    finding_id: int,
+    body: dict,
+    if_match: str | None = Header(None, alias="If-Match"),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_FINDINGS_DEP),
+):
+    finding = db.query(Finding).filter(
+        Finding.id == finding_id,
+        Finding.organization_id == principal.organization_id,
+    ).first()
+    if not finding:
+        from app.core.errors import NotFoundError
+
+        raise NotFoundError("Finding not found", code="finding_not_found")
+
+    # Optimistic locking: require If-Match
+    if if_match is None:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=428, detail="If-Match header required")
+
+    # Parse If-Match (expect "version" or quoted version)
+    try:
+        expected_version = int(if_match.strip().strip('"'))
+    except ValueError:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=428, detail="Invalid If-Match value")
+
+    if finding.version != expected_version:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=409, detail="Version conflict")
+
+    # Validate fields
+    allowed_fields = {"status", "assigned_to", "justification"}
+    unknown = set(body.keys()) - allowed_fields
+    if unknown:
+        from app.core.errors import ValidationError
+
+        raise ValidationError(
+            f"Unknown fields: {unknown}", code="unknown_fields"
+        )
+
+    new_status = body.get("status")
+    assigned_to = body.get("assigned_to", finding.assigned_to)
+    justification = body.get("justification")
+
+    workflow_changed = False
+
+    # Status transition
+    if new_status is not None and new_status != finding.status:
+        # Check permission
+        required_perm = STATUS_PERMISSIONS.get(new_status)
+        if required_perm and Permission(required_perm) not in principal.permissions:
+            from app.core.errors import ForbiddenError
+
+            raise ForbiddenError(
+                f"Missing permission: {required_perm}", code="forbidden"
+            )
+
+        validate_transition(finding.status, new_status)
+
+        if requires_justification(new_status) and not justification:
+            from app.core.errors import ValidationError
+
+            raise ValidationError(
+                "Justification required for this status", code="justification_required"
+            )
+
+        if requires_approver(new_status):
+            if Permission.FINDING_ACCEPT_RISK not in principal.permissions:
+                from app.core.errors import ForbiddenError
+
+                raise ForbiddenError(
+                    "Admin permission required for accepted_risk",
+                    code="forbidden",
+                )
+
+        old_status = finding.status
+        finding.status = new_status
+        workflow_changed = True
+
+        from models.finding_event import FindingEvent
+
+        event = FindingEvent(
+            finding_id=finding.id,
+            event_type="status_change",
+            user_id=principal.user.id,
+            old_value=old_status,
+            new_value=new_status,
+            comment=justification,
+        )
+        db.add(event)
+
+        if new_status == "resolved":
+            finding.resolved_at = datetime.now(timezone.utc)
+            finding.resolved_by = principal.user.id
+        elif new_status == "accepted_risk":
+            finding.suppression_reason = justification
+            finding.suppressed_by = principal.user.id
+
+    # Assignment
+    if "assigned_to" in body and assigned_to != finding.assigned_to:
+        if assigned_to is not None:
+            from models.user import User
+
+            assignee = db.query(User).filter(
+                User.id == assigned_to,
+                User.organization_id == principal.organization_id,
+            ).first()
+            if not assignee:
+                from app.core.errors import NotFoundError
+
+                raise NotFoundError("Assignee not found", code="assignee_not_found")
+
+            if Permission.FINDING_ASSIGN not in principal.permissions:
+                from app.core.errors import ForbiddenError
+
+                raise ForbiddenError(
+                    "Missing permission: finding:assign", code="forbidden"
+                )
+
+        old_assignee = finding.assigned_to
+        finding.assigned_to = assigned_to
+        workflow_changed = True
+
+        from models.finding_event import FindingEvent
+
+        event = FindingEvent(
+            finding_id=finding.id,
+            event_type="assignment",
+            user_id=principal.user.id,
+            old_value=str(old_assignee) if old_assignee else None,
+            new_value=str(assigned_to) if assigned_to else None,
+        )
+        db.add(event)
+
+    if workflow_changed:
+        finding.version += 1
+
+    db.commit()
+    db.refresh(finding)
+
+    return {
+        "id": finding.id,
+        "asset_id": finding.asset_id,
+        "asset_name": _asset_name(db, finding.asset_id, principal.organization_id),
+        "organization_id": finding.organization_id,
+        "title": finding.title,
+        "severity": finding.severity,
+        "category": finding.category,
+        "description": finding.description,
+        "recommendation": finding.recommendation,
+        "cve_ids": getattr(finding, "cve_ids", None),
+        "cvss_score": getattr(finding, "cvss_score", None),
+        "created_at": finding.created_at,
+        "updated_at": finding.updated_at,
+        "status": finding.status,
+        "assigned_to": finding.assigned_to,
+        "version": finding.version,
+        "first_seen_at": finding.first_seen_at,
+        "last_seen_at": finding.last_seen_at,
     }
