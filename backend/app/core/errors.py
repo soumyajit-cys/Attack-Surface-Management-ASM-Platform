@@ -50,6 +50,11 @@ class BadRequestError(AppError):
     code = "bad_request"
 
 
+class ValidationError(AppError):
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = "validation_error"
+
+
 class UnauthenticatedError(AppError):
     status_code = status.HTTP_401_UNAUTHORIZED
     code = "unauthenticated"

@@ -159,7 +159,7 @@ async def patch_finding(
     allowed_fields = {"status", "assigned_to", "justification"}
     unknown = set(body.keys()) - allowed_fields
     if unknown:
-        from app.core.errors import BadRequestError as ValidationError
+        from app.core.errors import ValidationError
 
         raise ValidationError(
             f"Unknown fields: {unknown}", code="unknown_fields"
@@ -185,7 +185,7 @@ async def patch_finding(
         validate_transition(finding.status, new_status)
 
         if requires_justification(new_status) and not justification:
-            from app.core.errors import BadRequestError as ValidationError
+            from app.core.errors import ValidationError
 
             raise ValidationError(
                 "Justification required for this status", code="justification_required"
