@@ -198,5 +198,3 @@ def _get_token_for_user(client, user):
     from auth.jwt import create_access_token
 
     return create_access_token(user.id)
-PYEOF
-echo "Done"
