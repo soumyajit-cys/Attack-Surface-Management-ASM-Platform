@@ -189,14 +189,14 @@ class TestPatchFinding:
 
 
 def _get_token(client, user):
-    from app.core.security import create_access_token
+    from auth.jwt import create_access_token
 
-    return create_access_token(user.id, user.organization_id, user.role)
+    return create_access_token(user.id)
 
 
 def _get_token_for_user(client, user):
-    from app.core.security import create_access_token
+    from auth.jwt import create_access_token
 
-    return create_access_token(user.id, user.organization_id, user.role)
+    return create_access_token(user.id)
 PYEOF
 echo "Done"
