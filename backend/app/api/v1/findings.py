@@ -185,7 +185,7 @@ async def patch_finding(
         validate_transition(finding.status, new_status)
 
         if requires_justification(new_status) and not justification:
-            from app.core.errors import ValidationError
+            from app.core.errors import BadRequestError as ValidationError
 
             raise ValidationError(
                 "Justification required for this status", code="justification_required"

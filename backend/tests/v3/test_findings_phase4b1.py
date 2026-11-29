@@ -51,9 +51,9 @@ class TestStateMachine:
 
     def test_invalid_transition_resolved_to_accepted_risk(self):
         from services.findings.state_machine import validate_transition
-        from app.core.errors import ValidationError
+        from app.core.errors import BadRequestError
 
-        with pytest.raises(ValidationError):
+        with pytest.raises(BadRequestError):
             validate_transition("resolved", "accepted_risk")
 
     def test_invalid_transition_false_positive_to_resolved(self):
