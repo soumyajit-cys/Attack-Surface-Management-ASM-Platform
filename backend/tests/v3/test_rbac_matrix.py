@@ -79,6 +79,7 @@ EXPECTED = {
     ("POST", "/api/v1/scans/{scan_id}/ws-ticket"): frozenset({Permission.SCAN_READ}),
     ("GET", "/api/v1/findings"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
+    ("PATCH", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/alerts"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/dashboard"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/assets"): frozenset({Permission.FINDING_READ}),
