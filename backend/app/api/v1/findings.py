@@ -159,7 +159,7 @@ async def patch_finding(
     allowed_fields = {"status", "assigned_to", "justification"}
     unknown = set(body.keys()) - allowed_fields
     if unknown:
-        from app.core.errors import ValidationError
+        from app.core.errors import BadRequestError as ValidationError
 
         raise ValidationError(
             f"Unknown fields: {unknown}", code="unknown_fields"
