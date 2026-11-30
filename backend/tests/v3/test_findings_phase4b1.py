@@ -264,7 +264,9 @@ class TestConcurrency:
 
         def worker():
             s = Session()
-            app.dependency_overrides[get_db] = lambda: s
+            def override_get_db():
+                yield s
+            app.dependency_overrides[get_db] = override_get_db
             with TestClient(app) as tc:
                 barrier.wait(timeout=5)
                 resp = tc.patch(
@@ -273,6 +275,7 @@ class TestConcurrency:
                     headers={"If-Match": '"1"', "Authorization": f"Bearer {token}"},
                 )
                 results.append(resp.status_code)
+            app.dependency_overrides.clear()
             s.close()
 
         t1 = threading.Thread(target=worker)
