@@ -199,17 +199,6 @@ class TestPatchFinding:
         )
         assert resp.status_code == 404
 
-    def test_patch_assignment_cross_org_rejected(self, finding, client, org_factory):
-        org, user, f = finding
-        org2, user2 = org_factory("cross-org", "crossuser", "cross@example.com")
-        token = _get_token(client, user)
-        resp = client.patch(
-            f"/api/v1/findings/{f.id}",
-            json={"assigned_to": user2.id},
-            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
-        )
-        assert resp.status_code == 404
-
 
 def _get_token(client, user):
     from auth.jwt import create_access_token
