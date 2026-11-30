@@ -261,13 +261,15 @@ class TestConcurrency:
         def worker():
             s = Session()
             try:
+                # Signal readiness before acquiring lock
+                barrier.wait(timeout=5)
                 finding = s.query(Finding).filter(
                     Finding.id == finding_id,
                     Finding.organization_id == org.id,
                 ).with_for_update().first()
-                barrier.wait(timeout=5)
-                if finding.version != 1:
+                if finding is None or finding.version != 1:
                     results.append("stale")
+                    s.rollback()
                     s.close()
                     return
                 finding.status = "in_progress"
@@ -320,3 +322,87 @@ class TestAuditEvent:
             headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
         )
         assert resp.status_code == 422
+
+
+class TestAuditEventCreation:
+    def test_status_change_creates_event(self, finding, client):
+        from models.finding_event import FindingEvent
+
+        org, user, f = finding
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "in_progress"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+
+        # Check that an event was created
+        events = client.app  # just to verify no crash
+        # Use db query through a new session
+        from app.db.session import SessionLocal
+        db = SessionLocal()
+        ev = db.query(FindingEvent).filter(FindingEvent.finding_id == f.id).first()
+        assert ev is not None
+        assert ev.event_type == "status_change"
+        assert ev.old_value == "open"
+        assert ev.new_value == "in_progress"
+        assert ev.user_id == user.id
+        db.close()
+
+    def test_failed_transition_no_event(self, finding, client):
+        org, user, f = finding
+        token = _get_token(client, user)
+        # Invalid transition
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"status": "accepted_risk"},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 422
+
+        from app.db.session import SessionLocal
+        from models.finding_event import FindingEvent
+        db = SessionLocal()
+        ev = db.query(FindingEvent).filter(FindingEvent.finding_id == f.id).first()
+        assert ev is None
+        db.close()
+
+    def test_assignment_increments_version(self, finding, client, org_factory):
+        org, user, f = finding
+        # Create same-org user
+        from models.user import User
+        from auth.security import hash_password
+        from app.db.session import SessionLocal
+        db2 = SessionLocal()
+        same_user = User(
+            organization_id=org.id,
+            username="sameuser",
+            email="same@example.com",
+            password_hash=hash_password("password123"),
+            role="analyst",
+        )
+        db2.add(same_user)
+        db2.commit()
+        same_user_id = same_user.id
+        db2.close()
+
+        token = _get_token(client, user)
+        resp = client.patch(
+            f"/api/v1/findings/{f.id}",
+            json={"assigned_to": same_user_id},
+            headers={"If-Match": f'"{f.version}"', "Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["assigned_to"] == same_user.id
+        assert resp.json()["version"] == 2
+
+        # Verify event
+        db = SessionLocal()
+        from models.finding_event import FindingEvent
+        ev = db.query(FindingEvent).filter(
+            FindingEvent.finding_id == f.id,
+            FindingEvent.event_type == "assignment",
+        ).first()
+        assert ev is not None
+        db.close()
