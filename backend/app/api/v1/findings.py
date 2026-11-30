@@ -156,6 +156,7 @@ async def patch_finding(
 
         raise HTTPException(status_code=428, detail="Invalid If-Match value")
 
+    # Atomic version check under row lock.
     if finding.version != expected_version:
         from fastapi import HTTPException
 
