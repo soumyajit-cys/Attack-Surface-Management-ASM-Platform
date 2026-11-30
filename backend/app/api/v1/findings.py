@@ -127,10 +127,16 @@ async def patch_finding(
     db: Session = Depends(get_db),
     principal: Principal = Depends(_FINDINGS_DEP),
 ):
-    finding = db.query(Finding).filter(
-        Finding.id == finding_id,
-        Finding.organization_id == principal.organization_id,
-    ).first()
+    # Acquire row-level lock for atomic version check + update.
+    finding = (
+        db.query(Finding)
+        .filter(
+            Finding.id == finding_id,
+            Finding.organization_id == principal.organization_id,
+        )
+        .with_for_update()
+        .first()
+    )
     if not finding:
         from app.core.errors import NotFoundError
 
@@ -262,7 +268,11 @@ async def patch_finding(
     if workflow_changed:
         finding.version += 1
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(finding)
 
     return {
