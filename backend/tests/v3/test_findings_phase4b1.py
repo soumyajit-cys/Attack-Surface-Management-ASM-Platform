@@ -276,7 +276,7 @@ class TestConcurrency:
                 results.append("ok")
             except Exception as e:
                 s.rollback()
-                results.append(f"error: {e}")
+                results.append(f"error: {type(e).__name__}: {e}")
             finally:
                 s.close()
 
