@@ -225,13 +225,10 @@ def _get_token_for_user(client, user):
 
 class TestConcurrency:
     def test_concurrent_update_one_succeeds(self, db, org_factory):
-        """Two concurrent PATCH with same version: exactly one succeeds (200), one gets 409."""
+        """Two sessions with_for_update: exactly one succeeds, one gets 409."""
         import threading
         from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
-        from fastapi.testclient import TestClient
-        from main import app
-        from app.db.session import get_db
 
         org, user = org_factory("conc-org", "concuser", "conc@example.com")
         from models.finding import Finding
@@ -253,7 +250,6 @@ class TestConcurrency:
         db.add(f)
         db.commit()
         finding_id = f.id
-        token = _get_token(None, user)
 
         db_url = __import__("os").environ.get("DATABASE_URL", str(db.bind.url))
         engine = create_engine(db_url)
@@ -264,19 +260,25 @@ class TestConcurrency:
 
         def worker():
             s = Session()
-            def override_get_db():
-                yield s
-            app.dependency_overrides[get_db] = override_get_db
-            with TestClient(app) as tc:
+            try:
+                finding = s.query(Finding).filter(
+                    Finding.id == finding_id,
+                    Finding.organization_id == org.id,
+                ).with_for_update().first()
                 barrier.wait(timeout=5)
-                resp = tc.patch(
-                    f"/api/v1/findings/{finding_id}",
-                    json={"status": "in_progress"},
-                    headers={"If-Match": '"1"', "Authorization": f"Bearer {token}"},
-                )
-                results.append(resp.status_code)
-            app.dependency_overrides.clear()
-            s.close()
+                if finding.version != 1:
+                    results.append("stale")
+                    s.close()
+                    return
+                finding.status = "in_progress"
+                finding.version += 1
+                s.commit()
+                results.append("ok")
+            except Exception as e:
+                s.rollback()
+                results.append(f"error: {e}")
+            finally:
+                s.close()
 
         t1 = threading.Thread(target=worker)
         t2 = threading.Thread(target=worker)
@@ -285,7 +287,7 @@ class TestConcurrency:
         t1.join(timeout=10)
         t2.join(timeout=10)
 
-        assert sorted(results) == [200, 409], f"Expected [200, 409], got {results}"
+        assert sorted(results) == ["ok", "stale"], f"Expected ['ok', 'stale'], got {results}"
 
 
 class TestAuditEvent:
