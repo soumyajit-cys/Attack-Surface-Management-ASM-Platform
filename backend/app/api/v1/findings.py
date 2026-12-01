@@ -14,8 +14,6 @@ from services.findings.state_machine import (
     STATUS_PERMISSIONS,
 )
 from app.core.permissions import Permission
-
-from app.core.permissions import Permission
 from app.api.deps import Principal, current_principal, require_permissions_dep
 from app.db.session import get_db
 
