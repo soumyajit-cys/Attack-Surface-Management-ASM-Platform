@@ -296,3 +296,171 @@ async def patch_finding(
         "first_seen_at": finding.first_seen_at,
         "last_seen_at": finding.last_seen_at,
     }
+
+
+@router.post("/{finding_id}/comments")
+async def add_comment(
+    finding_id: int,
+    body: dict,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_FINDINGS_DEP),
+):
+    finding = db.query(Finding).filter(
+        Finding.id == finding_id,
+        Finding.organization_id == principal.organization_id,
+    ).first()
+    if not finding:
+        from app.core.errors import NotFoundError
+
+        raise NotFoundError("Finding not found", code="finding_not_found")
+
+    # Permission check
+    if Permission.FINDING_TRIAGE not in principal.permissions:
+        from app.core.errors import ForbiddenError
+
+        raise ForbiddenError("Missing permission: finding:triage", code="forbidden")
+
+    # Validate comment
+    comment_text = body.get("comment")
+    if not isinstance(comment_text, str) or not comment_text.strip():
+        from app.core.errors import ValidationError
+
+        raise ValidationError("Comment must be a non-empty string", code="invalid_comment")
+
+    comment_text = comment_text.strip()
+    if len(comment_text) > 5000:
+        from app.core.errors import ValidationError
+
+        raise ValidationError("Comment exceeds 5000 characters", code="comment_too_long")
+
+    # Reject unknown fields
+    allowed = {"comment"}
+    unknown = set(body.keys()) - allowed
+    if unknown:
+        from app.core.errors import ValidationError
+
+        raise ValidationError(f"Unknown fields: {unknown}", code="unknown_fields")
+
+    from models.finding_event import FindingEvent
+
+    event = FindingEvent(
+        finding_id=finding.id,
+        event_type="comment",
+        user_id=principal.user.id,
+        comment=comment_text,
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+
+    return {
+        "id": event.id,
+        "finding_id": event.finding_id,
+        "event_type": event.event_type,
+        "user_id": event.user_id,
+        "comment": event.comment,
+        "created_at": event.created_at,
+    }
+
+
+@router.get("/{finding_id}/comments")
+async def list_comments(
+    finding_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_FINDINGS_DEP),
+):
+    finding = db.query(Finding).filter(
+        Finding.id == finding_id,
+        Finding.organization_id == principal.organization_id,
+    ).first()
+    if not finding:
+        from app.core.errors import NotFoundError
+
+        raise NotFoundError("Finding not found", code="finding_not_found")
+
+    from models.finding_event import FindingEvent
+
+    query = db.query(FindingEvent).filter(
+        FindingEvent.finding_id == finding_id,
+        FindingEvent.event_type == "comment",
+    )
+
+    total = query.count()
+
+    items = (
+        query.order_by(FindingEvent.created_at.asc(), FindingEvent.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": e.id,
+                "finding_id": e.finding_id,
+                "event_type": e.event_type,
+                "user_id": e.user_id,
+                "comment": e.comment,
+                "created_at": e.created_at,
+            }
+            for e in items
+        ],
+    }
+
+
+@router.get("/{finding_id}/timeline")
+async def get_timeline(
+    finding_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_FINDINGS_DEP),
+):
+    finding = db.query(Finding).filter(
+        Finding.id == finding_id,
+        Finding.organization_id == principal.organization_id,
+    ).first()
+    if not finding:
+        from app.core.errors import NotFoundError
+
+        raise NotFoundError("Finding not found", code="finding_not_found")
+
+    from models.finding_event import FindingEvent
+
+    query = db.query(FindingEvent).filter(
+        FindingEvent.finding_id == finding_id,
+    )
+
+    total = query.count()
+
+    items = (
+        query.order_by(FindingEvent.created_at.asc(), FindingEvent.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": e.id,
+                "finding_id": e.finding_id,
+                "event_type": e.event_type,
+                "user_id": e.user_id,
+                "old_value": e.old_value,
+                "new_value": e.new_value,
+                "comment": e.comment,
+                "created_at": e.created_at,
+            }
+            for e in items
+        ],
+    }
