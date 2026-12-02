@@ -3631,6 +3631,7 @@
         ]
       },
       "post": {
+        "description": "Create a comment on a finding.\n\nThe text is trimmed, must be 1-5000 characters after trimming, and is\nstored as a ``FindingEvent`` with ``event_type=\"comment\"``. The author is\nalways the authenticated principal: client-supplied ``user_id``,\n``created_at`` and ``event_type`` are rejected as unknown fields.",
         "operationId": "add_comment_api_v1_findings__finding_id__comments_post",
         "parameters": [
           {
@@ -3656,7 +3657,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {}
@@ -3683,6 +3684,7 @@
     },
     "/api/v1/findings/{finding_id}/timeline": {
       "get": {
+        "description": "Unified chronology of lifecycle events and comments.\n\nEvent types are ``status_change``, ``assignment`` and ``comment``.\nAccepted-risk decisions stay a ``status_change`` whose ``new_value`` is\n``\"accepted_risk\"`` (historical events are not reinterpreted), and the\njustification is preserved in ``comment``. Ordered by ``created_at``\nascending with ``id`` ascending as the deterministic tie-break.",
         "operationId": "get_timeline_api_v1_findings__finding_id__timeline_get",
         "parameters": [
           {
@@ -3738,7 +3740,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Timeline",
+        "summary": "Get Timeline (accepted_risk = status_change + new_value)",
         "tags": [
           "findings"
         ]

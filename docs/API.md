@@ -50,7 +50,7 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/findings/{finding_id}` | `PATCH` | Patch Finding | jwt or X-API-Key |
 | `/api/v1/findings/{finding_id}/comments` | `GET` | List Comments | jwt or X-API-Key |
 | `/api/v1/findings/{finding_id}/comments` | `POST` | Add Comment | jwt or X-API-Key |
-| `/api/v1/findings/{finding_id}/timeline` | `GET` | Get Timeline | jwt or X-API-Key |
+| `/api/v1/findings/{finding_id}/timeline` | `GET` | Get Timeline (accepted_risk = status_change + new_value) | jwt or X-API-Key |
 | `/api/v1/organizations` | `POST` | Create Organization | jwt or X-API-Key |
 | `/api/v1/organizations/2fa-requirement` | `POST` | Set 2Fa Requirement | jwt or X-API-Key |
 | `/api/v1/organizations/api-keys` | `GET` | List Api Keys | jwt or X-API-Key |

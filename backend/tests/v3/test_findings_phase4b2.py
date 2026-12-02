@@ -327,7 +327,8 @@ class TestCommentIntegrity:
             e.id: (e.event_type, e.old_value, e.new_value, e.comment,
                    e.user_id, e.created_at)
             for e in db.query(FindingEvent)
-            .filter(FindingEvent.finding_id == f.id, FindingEvent.id.in_(before))
+            .filter(FindingEvent.finding_id == f.id,
+                    FindingEvent.id.in_(list(before)))
             .all()
         }
         assert after == before
