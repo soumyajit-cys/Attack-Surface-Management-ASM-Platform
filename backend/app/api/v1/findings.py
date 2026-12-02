@@ -14,7 +14,7 @@ from services.findings.state_machine import (
     STATUS_PERMISSIONS,
 )
 from app.core.permissions import Permission
-from app.api.deps import Principal, current_principal, require_permissions_dep
+from app.api.deps import Principal, require_permissions_dep
 from app.db.session import get_db
 
 router = APIRouter(prefix="/findings", tags=["findings"])
@@ -296,13 +296,20 @@ async def patch_finding(
     }
 
 
-@router.post("/{finding_id}/comments")
+@router.post("/{finding_id}/comments", status_code=201)
 async def add_comment(
     finding_id: int,
     body: dict,
     db: Session = Depends(get_db),
     principal: Principal = Depends(_FINDINGS_DEP),
 ):
+    """Create a comment on a finding.
+
+    The text is trimmed, must be 1-5000 characters after trimming, and is
+    stored as a ``FindingEvent`` with ``event_type="comment"``. The author is
+    always the authenticated principal: client-supplied ``user_id``,
+    ``created_at`` and ``event_type`` are rejected as unknown fields.
+    """
     finding = db.query(Finding).filter(
         Finding.id == finding_id,
         Finding.organization_id == principal.organization_id,
@@ -348,7 +355,11 @@ async def add_comment(
         comment=comment_text,
     )
     db.add(event)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(event)
 
     return {
@@ -412,7 +423,10 @@ async def list_comments(
     }
 
 
-@router.get("/{finding_id}/timeline")
+@router.get(
+    "/{finding_id}/timeline",
+    summary="Get Timeline (accepted_risk = status_change + new_value)",
+)
 async def get_timeline(
     finding_id: int,
     page: int = Query(1, ge=1),
@@ -420,6 +434,14 @@ async def get_timeline(
     db: Session = Depends(get_db),
     principal: Principal = Depends(_FINDINGS_DEP),
 ):
+    """Unified chronology of lifecycle events and comments.
+
+    Event types are ``status_change``, ``assignment`` and ``comment``.
+    Accepted-risk decisions stay a ``status_change`` whose ``new_value`` is
+    ``"accepted_risk"`` (historical events are not reinterpreted), and the
+    justification is preserved in ``comment``. Ordered by ``created_at``
+    ascending with ``id`` ascending as the deterministic tie-break.
+    """
     finding = db.query(Finding).filter(
         Finding.id == finding_id,
         Finding.organization_id == principal.organization_id,
