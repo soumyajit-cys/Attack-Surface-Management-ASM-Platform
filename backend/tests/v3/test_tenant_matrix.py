@@ -295,6 +295,9 @@ ID_CASES = [
     ("GET", "/api/v1/scans/{scan_id}", "scan"),
     ("GET", "/api/v1/scans/{scan_id}/events", "scan"),
     ("GET", "/api/v1/findings/{finding_id}", "finding"),
+    ("POST", "/api/v1/findings/{finding_id}/comments", "finding"),
+    ("GET", "/api/v1/findings/{finding_id}/comments", "finding"),
+    ("GET", "/api/v1/findings/{finding_id}/timeline", "finding"),
     ("GET", "/api/v1/assets/{asset_id}", "asset"),
     ("POST", "/api/v1/assets/{asset_id}/enrich", "asset"),
     ("GET", "/api/v1/assets/{asset_id}/graph", "asset"),
@@ -316,6 +319,13 @@ ID_BODIES = {
     "POST": {},
     "PATCH": {"name": f"{MARK_A} rename attempt"},
 }
+# Some POST routes need a real body to reach the tenant check; keyed by
+# (method, template) so the shared method fallback stays valid.
+ID_BODIES_BY_ROUTE = {
+    ("POST", "/api/v1/findings/{finding_id}/comments"): {
+        "comment": f"{MARK_A} cross-org comment attempt"
+    },
+}
 
 
 @pytest.mark.parametrize("method,template,key", ID_CASES)
@@ -330,12 +340,36 @@ def test_id_routes_reject_cross_org(client, matrix, method, template, key):
     url = url.replace("{key_id}", str(ids_b["api_key"]))
     url = url.replace("{integration_id}", str(ids_b["integration"]))
     url = url.replace("{policy_id}", str(ids_b["policy"]))
-    response = client.request(method, url,
-                              json=ID_BODIES.get(method, None),
-                              headers=headers_a)
+    body = ID_BODIES_BY_ROUTE.get((method, template),
+                                  ID_BODIES.get(method, None))
+    response = client.request(method, url, json=body, headers=headers_a)
     assert response.status_code in (403, 404), (
         f"{method} {template}: got {response.status_code}: {response.text[:200]}")
     assert MARK_B not in response.text
+
+
+def test_comment_and_timeline_routes_reject_cross_org(client, matrix):
+    """The three Phase 4b.2 routes must 404 cross-tenant and leak no events.
+
+    The generic ID_CASES loop above also executes these routes; this focused
+    case pins the exact status and asserts the other org's finding title and
+    event content never appear in the response.
+    """
+    headers_a, _ids_a = matrix["a"]
+    _headers_b, ids_b = matrix["b"]
+    finding = ids_b["finding"]
+    cases = [
+        ("POST", f"/api/v1/findings/{finding}/comments",
+         {"comment": f"{MARK_A} cross-org comment attempt"}),
+        ("GET", f"/api/v1/findings/{finding}/comments", None),
+        ("GET", f"/api/v1/findings/{finding}/timeline", None),
+    ]
+    for method, url, body in cases:
+        response = client.request(method, url, json=body, headers=headers_a)
+        assert response.status_code == 404, (
+            f"{method} {url}: expected 404, got "
+            f"{response.status_code}: {response.text[:200]}")
+        assert MARK_B not in response.text
 
 
 def test_list_endpoints_exclude_other_org(client, matrix):
