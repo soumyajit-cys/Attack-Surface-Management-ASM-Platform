@@ -42,9 +42,10 @@ class TestComments:
             json={"comment": "This is a test comment"},
             headers={"Authorization": f"Bearer {token}"},
         )
-        assert resp.status_code == 201 or resp.status_code == 200
+        assert resp.status_code == 201
         assert resp.json()["comment"] == "This is a test comment"
         assert resp.json()["event_type"] == "comment"
+        assert resp.json()["user_id"] == user.id
 
     def test_empty_comment_rejected(self, finding, client):
         org, user, f = finding
