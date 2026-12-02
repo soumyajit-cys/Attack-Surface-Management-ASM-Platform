@@ -80,6 +80,10 @@ EXPECTED = {
     ("GET", "/api/v1/findings"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
     ("PATCH", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
+    # Dependency-level only: the handler additionally enforces FINDING_TRIAGE
+    # inline (after the tenant lookup, so cross-tenant callers still get 404).
+    # Dependency introspection cannot see it; the behaviour is pinned by
+    # test_comment_write_requires_triage_inline below.
     ("POST", "/api/v1/findings/{finding_id}/comments"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/findings/{finding_id}/comments"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/findings/{finding_id}/timeline"): frozenset({Permission.FINDING_READ}),
@@ -337,6 +341,8 @@ READ_CASES = [
     ("GET", "/api/v1/scans/{scan_id}", "scan"),
     ("GET", "/api/v1/scans/{scan_id}/events", "scan"),
     ("GET", "/api/v1/findings/{finding_id}", "finding"),
+    ("GET", "/api/v1/findings/{finding_id}/comments", "finding"),
+    ("GET", "/api/v1/findings/{finding_id}/timeline", "finding"),
     ("GET", "/api/v1/assets/{asset_id}", "asset"),
     ("GET", "/api/v1/scan-policies/{policy_id}", "policy"),
     ("GET", "/api/v1/alerting/integrations/{integration_id}", "integration"),
@@ -366,6 +372,33 @@ def test_role_matrix_reads(client, rbac, method, template, key):
             assert response.status_code == 403, (
                 f"{role} {method} {template}: expected 403, got "
                 f"{response.status_code}")
+
+
+def test_comment_write_requires_triage_inline(client, rbac):
+    """POST comments enforces FINDING_TRIAGE inline, not via a dep closure.
+
+    Viewer has FINDING_READ (so reads and the tenant-scoped finding lookup
+    succeed) but lacks FINDING_TRIAGE, so the write must be 403. Analyst and
+    admin have FINDING_TRIAGE and must reach the handler (201).
+    """
+    finding_id = rbac["ids"]["finding"]
+    comment_url = f"/api/v1/findings/{finding_id}/comments"
+    timeline_url = f"/api/v1/findings/{finding_id}/timeline"
+    headers = rbac["headers"]
+
+    # Viewer can read comments + timeline (FINDING_READ) ...
+    assert client.get(comment_url, headers=headers["viewer"]).status_code == 200
+    assert client.get(timeline_url, headers=headers["viewer"]).status_code == 200
+    # ... but cannot write a comment (inline FINDING_TRIAGE).
+    denied = client.post(comment_url, json={"comment": "viewer attempt"},
+                         headers=headers["viewer"])
+    assert denied.status_code == 403, denied.text
+
+    for role in ("analyst", "admin"):
+        created = client.post(comment_url, json={"comment": f"{role} comment"},
+                              headers=headers[role])
+        assert created.status_code == 201, created.text
+        assert created.json()["event_type"] == "comment"
 
 
 def test_role_matrix_writes(client, db, rbac, monkeypatch):
