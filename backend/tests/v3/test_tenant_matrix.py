@@ -85,7 +85,6 @@ COVERED_ID_ROUTES = {
 }
 
 COVERED_LIST_ROUTES = {
-    ("GET", "/api/v1/auth/me"),
     ("GET", "/api/v1/scans/verify-ownership/check"),
     ("GET", "/api/v1/scans/verified-domains"),
     ("GET", "/api/v1/scans"),

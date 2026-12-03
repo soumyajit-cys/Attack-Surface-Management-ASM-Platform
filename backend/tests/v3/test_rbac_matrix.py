@@ -408,6 +408,127 @@ def test_comment_write_requires_triage_inline(client, rbac):
         assert created.json()["event_type"] == "comment"
 
 
+def test_bulk_status_inline_permissions(client, db, rbac):
+    """Bulk status keeps FINDING_TRIAGE/FINDING_ACCEPT_RISK inline.
+
+    The dependency only requires FINDING_READ, so a viewer reaches the
+    handler and must still be denied by the target-dependent check; analyst
+    may triage but not accept risk; admin may accept risk.
+    """
+    from models.finding import Finding
+
+    finding_id = rbac["ids"]["finding"]
+    url = "/api/v1/findings/bulk/status"
+    headers = rbac["headers"]
+
+    def version():
+        db.expire_all()
+        return (
+            db.query(Finding)
+            .filter(Finding.id == finding_id)
+            .one()
+            .version
+        )
+
+    denied = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "status": "in_progress",
+        },
+        headers=headers["viewer"],
+    )
+    assert denied.status_code == 403, denied.text
+
+    allowed = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "status": "in_progress",
+        },
+        headers=headers["analyst"],
+    )
+    assert allowed.status_code == 200, allowed.text
+
+    denied_risk = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "status": "accepted_risk",
+            "justification": "analyst attempt",
+        },
+        headers=headers["analyst"],
+    )
+    assert denied_risk.status_code == 403, denied_risk.text
+
+    accepted = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "status": "accepted_risk",
+            "justification": "admin accepted",
+        },
+        headers=headers["admin"],
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["items"][0]["status"] == "accepted_risk"
+
+
+def test_bulk_assign_permissions(client, db, rbac):
+    """Both assign and unassign require FINDING_ASSIGN at the dependency."""
+    from models.finding import Finding
+    from models.user import User
+
+    finding_id = rbac["ids"]["finding"]
+    admin_id = (
+        db.query(User).filter(User.username == "rbacadmin").one().id
+    )
+    url = "/api/v1/findings/bulk/assign"
+    headers = rbac["headers"]
+
+    def version():
+        db.expire_all()
+        return (
+            db.query(Finding)
+            .filter(Finding.id == finding_id)
+            .one()
+            .version
+        )
+
+    for role in ("viewer", "analyst"):
+        denied = client.post(
+            url,
+            json={
+                "items": [{"id": finding_id, "version": version()}],
+                "assigned_to": admin_id,
+            },
+            headers=headers[role],
+        )
+        assert denied.status_code == 403, f"{role}: {denied.text}"
+
+    assigned = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "assigned_to": admin_id,
+        },
+        headers=headers["admin"],
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["items"][0]["assigned_to"] == admin_id
+
+    unassigned = client.post(
+        url,
+        json={
+            "items": [{"id": finding_id, "version": version()}],
+            "assigned_to": None,
+        },
+        headers=headers["admin"],
+    )
+    assert unassigned.status_code == 200, unassigned.text
+    assert unassigned.json()["items"][0]["assigned_to"] is None
+
+
 def test_role_matrix_writes(client, db, rbac, monkeypatch):
     """Write routes: viewer 403 everywhere; analyst only where granted."""
     from tasks import discovery_tasks as dt
