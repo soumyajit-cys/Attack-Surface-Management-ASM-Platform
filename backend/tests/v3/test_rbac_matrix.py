@@ -80,6 +80,13 @@ EXPECTED = {
     ("GET", "/api/v1/findings"): frozenset({Permission.FINDING_READ}),
     ("GET", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
     ("PATCH", "/api/v1/findings/{finding_id}"): frozenset({Permission.FINDING_READ}),
+    # Bulk assign is fully dependency-declared; bulk status keeps the target's
+    # permission inline (triage vs accept_risk), like the single PATCH. The
+    # behaviour is pinned by test_bulk_status_inline_permissions below.
+    ("POST", "/api/v1/findings/bulk/status"): frozenset({Permission.FINDING_READ}),
+    ("POST", "/api/v1/findings/bulk/assign"): frozenset(
+        {Permission.FINDING_READ, Permission.FINDING_ASSIGN}
+    ),
     # Dependency-level only: the handler additionally enforces FINDING_TRIAGE
     # inline (after the tenant lookup, so cross-tenant callers still get 404).
     # Dependency introspection cannot see it; the behaviour is pinned by
