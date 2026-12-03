@@ -510,6 +510,158 @@
         "title": "AlertSeverity",
         "type": "string"
       },
+      "BulkAssignRequest": {
+        "additionalProperties": false,
+        "description": "Assign (or unassign, with ``null``) a bounded batch of findings.",
+        "properties": {
+          "assigned_to": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BulkFindingItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BulkAssignRequest",
+        "type": "object"
+      },
+      "BulkFindingItem": {
+        "additionalProperties": false,
+        "description": "One finding + the version the caller believes is current.",
+        "properties": {
+          "id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "BulkFindingItem",
+        "type": "object"
+      },
+      "BulkResponse": {
+        "description": "All-or-nothing bulk result, ordered by ascending finding id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BulkResultItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "updated_count": {
+            "title": "Updated Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated_count",
+          "items"
+        ],
+        "title": "BulkResponse",
+        "type": "object"
+      },
+      "BulkResultItem": {
+        "description": "Post-mutation state for one finding in a bulk response.",
+        "properties": {
+          "assigned_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FindingStatus"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "assigned_to",
+          "changed"
+        ],
+        "title": "BulkResultItem",
+        "type": "object"
+      },
+      "BulkStatusRequest": {
+        "additionalProperties": false,
+        "description": "Apply one target status to a bounded batch of findings.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BulkFindingItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "justification": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justification"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FindingStatus"
+          }
+        },
+        "required": [
+          "items",
+          "status"
+        ],
+        "title": "BulkStatusRequest",
+        "type": "object"
+      },
       "CSVExportRequest": {
         "properties": {
           "asset_id": {
@@ -946,6 +1098,17 @@
         ],
         "title": "EnrollRequest",
         "type": "object"
+      },
+      "FindingStatus": {
+        "enum": [
+          "open",
+          "in_progress",
+          "resolved",
+          "false_positive",
+          "accepted_risk"
+        ],
+        "title": "FindingStatus",
+        "type": "string"
       },
       "ForgotPasswordRequest": {
         "properties": {
@@ -3457,6 +3620,90 @@
           }
         },
         "summary": "List Findings",
+        "tags": [
+          "findings"
+        ]
+      }
+    },
+    "/api/v1/findings/bulk/assign": {
+      "post": {
+        "description": "Assign or unassign up to 100 findings, all-or-nothing.\n\nRequires ``finding:read`` and ``finding:assign`` for both assignment and\nunassignment (``assigned_to: null``). The assignee must belong to the\ncaller's organization; missing or foreign assignees share 404\n``assignee_not_found``. Items are locked in ascending id order, version\nchecked, then mutated once each: one version bump and one ``assignment``\nevent per changed finding. No-ops return ``changed=false`` with no event.\nA stale version returns 409 ``version_conflict``; missing or cross-tenant\nids share 404 ``finding_not_found``; nothing is written on failure.",
+        "operationId": "bulk_assign_findings_api_v1_findings_bulk_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkAssignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bulk assign or unassign findings",
+        "tags": [
+          "findings"
+        ]
+      }
+    },
+    "/api/v1/findings/bulk/status": {
+      "post": {
+        "description": "Apply one status to up to 100 findings, all-or-nothing.\n\nEach item is locked with ``SELECT FOR UPDATE`` in ascending id order and\nchecked for tenant scope, expected version and a valid state transition\nbefore anything is mutated. Dependency-level ``finding:read`` plus the\ntarget's permission are required: ``finding:triage`` for\n``open``/``in_progress``/``resolved``/``false_positive`` and\n``finding:accept_risk`` for ``accepted_risk``. ``false_positive`` and\n``accepted_risk`` need a batch justification.\n\nA no-op item returns ``changed=false`` with no version bump and no event.\nStale versions return 409 ``version_conflict``; missing or cross-tenant\nids share 404 ``finding_not_found``; invalid transitions and duplicate ids\nreturn 422. Nothing is written unless every item passes.",
+        "operationId": "bulk_update_findings_status_api_v1_findings_bulk_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bulk update finding status",
         "tags": [
           "findings"
         ]

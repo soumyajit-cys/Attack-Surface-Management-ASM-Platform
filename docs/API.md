@@ -46,6 +46,8 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/enrichment/providers/{name}` | `DELETE` | Delete Provider | jwt or X-API-Key |
 | `/api/v1/enrichment/providers/{name}` | `PUT` | Upsert Provider | jwt or X-API-Key |
 | `/api/v1/findings` | `GET` | List Findings | jwt or X-API-Key |
+| `/api/v1/findings/bulk/assign` | `POST` | Bulk assign or unassign findings | jwt or X-API-Key |
+| `/api/v1/findings/bulk/status` | `POST` | Bulk update finding status | jwt or X-API-Key |
 | `/api/v1/findings/{finding_id}` | `GET` | Get Finding | jwt or X-API-Key |
 | `/api/v1/findings/{finding_id}` | `PATCH` | Patch Finding | jwt or X-API-Key |
 | `/api/v1/findings/{finding_id}/comments` | `GET` | List Comments | jwt or X-API-Key |
