@@ -348,16 +348,10 @@ def bulk_assign(
                     )
                 )
                 updated_count += 1
-            results.append(
-                _result(
-                    finding,
-                    changed=changed,
-                    target_assignee=assigned_to,
-                )
-            )
+            results.append(_result(finding, changed=changed))
 
         db.add_all(events)
-        _commit_or_rollback(db)
+        db.commit()
         return {"updated_count": updated_count, "items": results}
     except Exception:
         db.rollback()
