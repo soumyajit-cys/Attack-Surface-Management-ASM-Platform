@@ -184,32 +184,15 @@ def _require_valid_transitions(
         )
 
 
-def _result(
-    finding: Finding,
-    *,
-    changed: bool,
-    target_status: str | None = None,
-    target_assignee: int | None = None,
-) -> dict[str, Any]:
+def _result(finding: Finding, *, changed: bool) -> dict[str, Any]:
+    """Snapshot in-memory state after the (only) mutation pass."""
     return {
         "id": finding.id,
         "version": finding.version,
-        "status": target_status if target_status is not None else finding.status,
-        "assigned_to": (
-            target_assignee
-            if target_assignee is not None
-            else finding.assigned_to
-        ),
+        "status": finding.status,
+        "assigned_to": finding.assigned_to,
         "changed": changed,
     }
-
-
-def _commit_or_rollback(db: Session) -> None:
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
 
 
 def bulk_update_status(
@@ -287,16 +270,10 @@ def bulk_update_status(
                     )
                 )
                 updated_count += 1
-            results.append(
-                _result(
-                    finding,
-                    changed=changed,
-                    target_status=target_status,
-                )
-            )
+            results.append(_result(finding, changed=changed))
 
         db.add_all(events)
-        _commit_or_rollback(db)
+        db.commit()
         return {"updated_count": updated_count, "items": results}
     except Exception:
         db.rollback()
