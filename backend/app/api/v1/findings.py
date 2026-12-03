@@ -16,10 +16,87 @@ from services.findings.state_machine import (
 from app.core.permissions import Permission
 from app.api.deps import Principal, require_permissions_dep
 from app.db.session import get_db
+from app.schemas.findings import (
+    BulkAssignRequest,
+    BulkResponse,
+    BulkStatusRequest,
+)
+from services.findings.bulk import bulk_assign as bulk_assign_service
+from services.findings.bulk import bulk_update_status as bulk_update_status_service
 
 router = APIRouter(prefix="/findings", tags=["findings"])
 
 _FINDINGS_DEP = require_permissions_dep(Permission.FINDING_READ)
+_BULK_ASSIGN_DEP = require_permissions_dep(
+    Permission.FINDING_READ, Permission.FINDING_ASSIGN
+)
+
+
+@router.post(
+    "/bulk/status",
+    response_model=BulkResponse,
+    summary="Bulk update finding status",
+)
+async def bulk_update_findings_status(
+    body: BulkStatusRequest,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_FINDINGS_DEP),
+):
+    """Apply one status to up to 100 findings, all-or-nothing.
+
+    Each item is locked with ``SELECT FOR UPDATE`` in ascending id order and
+    checked for tenant scope, expected version and a valid state transition
+    before anything is mutated. Dependency-level ``finding:read`` plus the
+    target's permission are required: ``finding:triage`` for
+    ``open``/``in_progress``/``resolved``/``false_positive`` and
+    ``finding:accept_risk`` for ``accepted_risk``. ``false_positive`` and
+    ``accepted_risk`` need a batch justification.
+
+    A no-op item returns ``changed=false`` with no version bump and no event.
+    Stale versions return 409 ``version_conflict``; missing or cross-tenant
+    ids share 404 ``finding_not_found``; invalid transitions and duplicate ids
+    return 422. Nothing is written unless every item passes.
+    """
+    return bulk_update_status_service(
+        db,
+        organization_id=principal.organization_id,
+        actor_id=principal.user.id,
+        permissions=principal.permissions,
+        items=body.items,
+        target_status=body.status.value,
+        justification=body.justification,
+    )
+
+
+@router.post(
+    "/bulk/assign",
+    response_model=BulkResponse,
+    summary="Bulk assign or unassign findings",
+)
+async def bulk_assign_findings(
+    body: BulkAssignRequest,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_BULK_ASSIGN_DEP),
+):
+    """Assign or unassign up to 100 findings, all-or-nothing.
+
+    Requires ``finding:read`` and ``finding:assign`` for both assignment and
+    unassignment (``assigned_to: null``). The assignee must belong to the
+    caller's organization; missing or foreign assignees share 404
+    ``assignee_not_found``. Items are locked in ascending id order, version
+    checked, then mutated once each: one version bump and one ``assignment``
+    event per changed finding. No-ops return ``changed=false`` with no event.
+    A stale version returns 409 ``version_conflict``; missing or cross-tenant
+    ids share 404 ``finding_not_found``; nothing is written on failure.
+    """
+    return bulk_assign_service(
+        db,
+        organization_id=principal.organization_id,
+        actor_id=principal.user.id,
+        permissions=principal.permissions,
+        items=body.items,
+        assigned_to=body.assigned_to,
+    )
 
 
 @router.get("")
@@ -228,8 +305,17 @@ async def patch_finding(
             finding.suppression_reason = justification
             finding.suppressed_by = principal.user.id
 
-    # Assignment
-    if "assigned_to" in body and assigned_to != finding.assigned_to:
+    # Assignment. FINDING_ASSIGN is required whenever assigned_to is supplied,
+    # including an explicit null (unassign), so a viewer cannot clear an
+    # assignee. The assignee must belong to the caller's organization.
+    if "assigned_to" in body:
+        if Permission.FINDING_ASSIGN not in principal.permissions:
+            from app.core.errors import ForbiddenError
+
+            raise ForbiddenError(
+                "Missing permission: finding:assign", code="forbidden"
+            )
+
         if assigned_to is not None:
             from models.user import User
 
@@ -242,27 +328,21 @@ async def patch_finding(
 
                 raise NotFoundError("Assignee not found", code="assignee_not_found")
 
-            if Permission.FINDING_ASSIGN not in principal.permissions:
-                from app.core.errors import ForbiddenError
+        if assigned_to != finding.assigned_to:
+            old_assignee = finding.assigned_to
+            finding.assigned_to = assigned_to
+            workflow_changed = True
 
-                raise ForbiddenError(
-                    "Missing permission: finding:assign", code="forbidden"
-                )
+            from models.finding_event import FindingEvent
 
-        old_assignee = finding.assigned_to
-        finding.assigned_to = assigned_to
-        workflow_changed = True
-
-        from models.finding_event import FindingEvent
-
-        event = FindingEvent(
-            finding_id=finding.id,
-            event_type="assignment",
-            user_id=principal.user.id,
-            old_value=str(old_assignee) if old_assignee else None,
-            new_value=str(assigned_to) if assigned_to else None,
-        )
-        db.add(event)
+            event = FindingEvent(
+                finding_id=finding.id,
+                event_type="assignment",
+                user_id=principal.user.id,
+                old_value=str(old_assignee) if old_assignee else None,
+                new_value=str(assigned_to) if assigned_to else None,
+            )
+            db.add(event)
 
     if workflow_changed:
         finding.version += 1
