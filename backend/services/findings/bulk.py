@@ -16,7 +16,7 @@ errors.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import AbstractSet, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
@@ -140,7 +140,7 @@ def _require_versions(
 
 
 def _require_status_permission(
-    permissions: AbstractSet[Permission], target_status: str
+    permissions: frozenset[Permission], target_status: str
 ) -> None:
     required = STATUS_PERMISSIONS.get(target_status)
     if required and Permission(required) not in permissions:
@@ -200,7 +200,7 @@ def bulk_update_status(
     *,
     organization_id: int,
     actor_id: int,
-    permissions: AbstractSet[Permission],
+    permissions: frozenset[Permission],
     items: Sequence[BulkItem],
     target_status: str,
     justification: str | None = None,
@@ -285,7 +285,7 @@ def bulk_assign(
     *,
     organization_id: int,
     actor_id: int,
-    permissions: AbstractSet[Permission],
+    permissions: frozenset[Permission],
     items: Sequence[BulkItem],
     assigned_to: int | None,
 ) -> dict[str, Any]:
