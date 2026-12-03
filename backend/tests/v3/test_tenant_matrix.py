@@ -84,7 +84,14 @@ COVERED_ID_ROUTES = {
     ("POST", "/api/v1/scan-policies/{policy_id}/run-now"),
 }
 
+COVERED_BULK_ROUTES = {
+    # Bulk finding writes are tenant-scoped per item; executable cases below.
+    ("POST", "/api/v1/findings/bulk/status"),
+    ("POST", "/api/v1/findings/bulk/assign"),
+}
+
 COVERED_LIST_ROUTES = {
+    ("GET", "/api/v1/auth/me"),
     ("GET", "/api/v1/scans/verify-ownership/check"),
     ("GET", "/api/v1/scans/verified-domains"),
     ("GET", "/api/v1/scans"),
@@ -286,7 +293,7 @@ def test_route_table_complete():
     routes = _route_table()
     assert routes, "no API routes introspected"
     missing = (routes - COVERED_ID_ROUTES - COVERED_LIST_ROUTES
-               - COVERED_ELSEWHERE - NO_TENANT_DATA)
+               - COVERED_ELSEWHERE - NO_TENANT_DATA - COVERED_BULK_ROUTES)
     assert not missing, f"routes without tenant-matrix coverage: {sorted(missing)}"
 
 
