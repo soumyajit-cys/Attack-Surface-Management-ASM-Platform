@@ -378,6 +378,86 @@ def test_comment_and_timeline_routes_reject_cross_org(client, matrix):
         assert MARK_B not in response.text
 
 
+def test_bulk_routes_reject_cross_org(client, matrix):
+    """Both bulk writes must 404 on a foreign id and leak no metadata."""
+    headers_a, _ids_a = matrix["a"]
+    _headers_b, ids_b = matrix["b"]
+    finding_b = ids_b["finding"]
+
+    status_response = client.post(
+        "/api/v1/findings/bulk/status",
+        json={
+            "items": [{"id": finding_b, "version": 1}],
+            "status": "in_progress",
+        },
+        headers=headers_a,
+    )
+    assert status_response.status_code == 404, status_response.text
+    assert status_response.json()["error"]["code"] == "finding_not_found"
+    assert MARK_B not in status_response.text
+
+    assign_response = client.post(
+        "/api/v1/findings/bulk/assign",
+        json={
+            "items": [{"id": finding_b, "version": 1}],
+            "assigned_to": None,
+        },
+        headers=headers_a,
+    )
+    assert assign_response.status_code == 404, assign_response.text
+    assert assign_response.json()["error"]["code"] == "finding_not_found"
+    assert MARK_B not in assign_response.text
+
+
+def test_bulk_routes_mixed_org_no_partial_writes(client, db, matrix):
+    """A mixed batch fails atomically: A's own finding is untouched."""
+    from models.finding import Finding
+
+    headers_a, ids_a = matrix["a"]
+    _headers_b, ids_b = matrix["b"]
+    own_id = ids_a["finding"]
+    foreign_id = ids_b["finding"]
+
+    before = db.query(Finding).filter(Finding.id == own_id).one()
+    before_version = before.version
+    before_status = before.status
+    before_assignee = before.assigned_to
+
+    status_response = client.post(
+        "/api/v1/findings/bulk/status",
+        json={
+            "items": [
+                {"id": own_id, "version": before_version},
+                {"id": foreign_id, "version": 1},
+            ],
+            "status": "resolved",
+        },
+        headers=headers_a,
+    )
+    assert status_response.status_code == 404, status_response.text
+    assert MARK_B not in status_response.text
+
+    assign_response = client.post(
+        "/api/v1/findings/bulk/assign",
+        json={
+            "items": [
+                {"id": own_id, "version": before_version},
+                {"id": foreign_id, "version": 1},
+            ],
+            "assigned_to": None,
+        },
+        headers=headers_a,
+    )
+    assert assign_response.status_code == 404, assign_response.text
+    assert MARK_B not in assign_response.text
+
+    db.expire_all()
+    after = db.query(Finding).filter(Finding.id == own_id).one()
+    assert after.version == before_version
+    assert after.status == before_status
+    assert after.assigned_to == before_assignee
+
+
 def test_list_endpoints_exclude_other_org(client, matrix):
     """List/dashboard/singleton endpoints must not contain B's markers for A."""
     headers_a, _ids_a = matrix["a"]
