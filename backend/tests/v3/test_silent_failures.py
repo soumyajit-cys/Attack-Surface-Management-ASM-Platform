@@ -391,7 +391,7 @@ class TestPdfUnavailableStaticMessage:
             self, client, pdf_org, monkeypatch):
         import app.api.v1.reports as reports_mod
 
-        def broken_generate(db, finding_id):
+        def broken_generate(db, finding_id, organization_id):
             raise RuntimeError(
                 "fpdf2 not installed. Install with: pip install fpdf2")
 
