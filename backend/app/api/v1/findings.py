@@ -13,6 +13,7 @@ from services.findings.state_machine import (
     requires_approver,
     STATUS_PERMISSIONS,
 )
+from services.findings.status_filters import normalize_status_filter
 from app.core.permissions import Permission
 from app.api.deps import Principal, require_permissions_dep
 from app.db.session import get_db

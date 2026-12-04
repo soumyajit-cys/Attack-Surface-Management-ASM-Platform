@@ -363,7 +363,16 @@ async def get_asset_graph(
                     "type": "secured_by",
                 })
 
-    for finding in asset.findings:
+    for finding in (
+        db.query(Finding)
+        .filter(
+            Finding.asset_id == asset.id,
+            Finding.organization_id == principal.organization_id,
+            Finding.status.in_(RISK_BEARING_STATUSES),
+        )
+        .order_by(Finding.id)
+        .all()
+    ):
         nodes.append({
             "id": f"finding-{finding.id}",
             "type": "finding",
@@ -373,6 +382,7 @@ async def get_asset_graph(
                 "title": finding.title,
                 "severity": finding.severity,
                 "category": finding.category,
+                "status": finding.status,
             },
         })
         edges.append({
