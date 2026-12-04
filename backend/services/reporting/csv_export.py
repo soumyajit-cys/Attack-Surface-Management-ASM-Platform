@@ -6,6 +6,8 @@ from typing import Optional
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models import Finding, Asset, Organization, ScanHistory, Domain, Subdomain, Port, SSLResult, RiskScore
+from services.findings.state_machine import FindingStatus
+from services.findings.status_filters import ACTIONABLE_STATUSES
 
 
 def export_findings_csv(
@@ -103,6 +105,7 @@ def export_assets_csv(
     domain_subdomain_counts: dict[int, int] = {}
     open_ports_by_asset: dict[int, int] = {}
     severity_by_asset: dict[tuple[int, str], int] = {}
+    status_by_asset: dict[int, dict[str, int]] = {}
     risk_by_asset: dict[int, RiskScore] = {}
 
     if asset_ids:
