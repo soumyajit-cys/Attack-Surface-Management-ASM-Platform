@@ -526,7 +526,7 @@ async def send_email_digest(db: Session, config: EmailDigestConfig) -> bool:
 
         for f in severity_findings[:10]:
             desc = (f.description[:200] if f.description else "No description")
-            html += f'<li><strong>{f.title}</strong> - {asset_names.get(f.asset_id, "Unknown asset")}<br><small>{desc}</small></li>'
+            html += f'<li><strong>{f.title}</strong> - {asset_names.get(f.asset_id, "Unknown asset")} <em>({f.status})</em><br><small>{desc}</small></li>'
 
         html += "</ul>"
 
