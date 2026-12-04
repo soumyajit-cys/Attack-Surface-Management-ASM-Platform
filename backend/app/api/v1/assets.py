@@ -137,9 +137,22 @@ def _asset_counts(db: Session, org_id: int, assets) -> dict[int, dict]:
 
     result: dict[int, dict] = {}
     for a in assets:
+        by_status = finding_status_counts.get(a.id, {})
         result[a.id] = {
             "domains_count": len(a.domains),
-            "findings_count": finding_counts.get(a.id, 0),
+            "findings_count": sum(by_status.values()),
+            "findings_count_active": sum(
+                by_status.get(status, 0) for status in ACTIONABLE_STATUSES
+            ),
+            "findings_count_accepted_risk": by_status.get(
+                FindingStatus.ACCEPTED_RISK.value, 0
+            ),
+            "findings_count_resolved": by_status.get(
+                FindingStatus.RESOLVED.value, 0
+            ),
+            "findings_count_false_positive": by_status.get(
+                FindingStatus.FALSE_POSITIVE.value, 0
+            ),
             "open_ports": sum(
                 open_port_counts.get(s.id, 0)
                 for d in a.domains
