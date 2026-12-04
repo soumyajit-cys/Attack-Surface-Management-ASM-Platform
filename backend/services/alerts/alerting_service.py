@@ -369,7 +369,7 @@ async def process_finding_alerts(db: Session, finding: Finding, asset: Asset) ->
     Dismissed findings (resolved / false-positive) are never dispatched;
     accepted-risk findings remain real exposure and still alert.
     """
-    if (finding.status or "open") in DISMISSED_STATUSES:
+    if (getattr(finding, "status", None) or "open") in DISMISSED_STATUSES:
         logger.debug(
             "Skipping alert for dismissed finding %s (status=%s)",
             finding.id, finding.status,
