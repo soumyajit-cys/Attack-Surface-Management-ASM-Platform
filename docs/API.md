@@ -88,3 +88,39 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/health` | `GET` | Health | public |
 | `/metrics` | `GET` | Metrics | public |
 
+## Finding workflow statuses (Phase 4b.4)
+
+Status groups:
+
+- **Actionable**: `open`, `in_progress`
+- **Risk-bearing**: `open`, `in_progress`, `accepted_risk`
+- **Dismissed**: `resolved`, `false_positive`
+
+`accepted_risk` is real, consciously deferred exposure and is never
+treated as `false_positive`.
+
+`GET /api/v1/findings` accepts an optional `status` query parameter,
+either repeated (`?status=open&status=in_progress`) or comma-separated
+(`?status=open,in_progress`). Unknown values return `422`
+`validation_error`.
+
+`GET /api/v1/findings` and `GET /api/v1/findings/{finding_id}` include
+these additive response fields: `status`, `assigned_to`, `version`,
+`resolved_at`, `first_seen_at`, `last_seen_at`.
+
+`POST /api/v1/reports/export/findings/csv` accepts an optional `status`
+array in its JSON body (all statuses by default) and appends `Status`,
+`Assigned To`, `Resolved At`, `First Seen`, `Last Seen` columns.
+`POST /api/v1/reports/export/assets/csv` appends `Active Findings`,
+`Accepted Risk`, `Resolved`, `False Positive` columns.
+
+`GET /api/v1/dashboard` adds `risk_bearing_findings`,
+`actionable_findings`, `total_findings_all_time`, and
+`findings_by_status` (all five statuses, including zero counts).
+
+`GET /api/v1/assets` and `GET /api/v1/assets/{asset_id}` add
+`findings_count_active`, `findings_count_accepted_risk`,
+`findings_count_resolved`, and `findings_count_false_positive`. Asset
+graph finding nodes include `status`; the default graph uses
+risk-bearing findings.
+
