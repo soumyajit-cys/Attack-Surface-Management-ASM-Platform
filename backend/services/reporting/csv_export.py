@@ -191,6 +191,7 @@ def export_assets_csv(
         low = severity_by_asset.get((asset.id, "low"), 0)
 
         risk_score = risk_by_asset.get(asset.id)
+        by_status = status_by_asset.get(asset.id, {})
 
         writer.writerow([
             asset.id,
@@ -205,6 +206,10 @@ def export_assets_csv(
             low,
             risk_score.score if risk_score else "",
             asset.created_at.isoformat() if asset.created_at else "",
+            sum(by_status.get(status, 0) for status in ACTIONABLE_STATUSES),
+            by_status.get(FindingStatus.ACCEPTED_RISK.value, 0),
+            by_status.get(FindingStatus.RESOLVED.value, 0),
+            by_status.get(FindingStatus.FALSE_POSITIVE.value, 0),
         ])
 
     return output.getvalue()

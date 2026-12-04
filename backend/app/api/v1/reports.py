@@ -24,6 +24,7 @@ from services.reporting.pdf_report import (
     generate_executive_summary,
     generate_finding_detail_pdf,
 )
+from services.findings.status_filters import normalize_status_filter
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -34,6 +35,7 @@ class CSVExportRequest(BaseModel):
     asset_id: Optional[int] = None
     since: Optional[datetime] = None
     severity: Optional[str] = None
+    status: Optional[list[str]] = None
 
 
 @router.post("/export/findings/csv")
