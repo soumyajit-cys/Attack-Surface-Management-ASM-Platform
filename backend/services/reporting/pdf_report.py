@@ -124,7 +124,9 @@ def generate_executive_summary(
 
     severity_order = ["critical", "high", "medium", "low", "info"]
     for severity in severity_order:
-        severity_findings = [f for f in findings if f.severity == severity]
+        severity_findings = [
+            f for f in posture_findings if f.severity == severity
+        ]
         if not severity_findings:
             continue
 
@@ -143,31 +145,65 @@ def generate_executive_summary(
 
         for finding in severity_findings[:5]:
             asset = db.query(Asset).filter(Asset.id == finding.asset_id).first()
+            status_label = (
+                f" [{finding.status.upper()}]"
+                if finding.status == FindingStatus.ACCEPTED_RISK.value
+                else ""
+            )
             pdf.set_font("Helvetica", "", 9)
-            pdf.cell(0, 5, f"  - {finding.title} ({asset.name if asset else 'Unknown'})", new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(0, 5, f"  - {finding.title}{status_label} ({asset.name if asset else 'Unknown'})", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
 
-    if len(findings) > 5:
-        pdf.body_text(f"... and {len(findings) - 5} more findings")
+    if len(posture_findings) > 5:
+        pdf.body_text(f"... and {len(posture_findings) - 5} more findings")
 
-    pdf.section_title("4. Asset Inventory")
+    pdf.section_title("4. Finding Status Summary")
+    for status in FindingStatus:
+        pdf.set_font("Helvetica", "", 9)
+        pdf.cell(
+            0, 5,
+            f"  {status.value.replace('_', ' ').title()}: "
+            f"{status_counts.get(status.value, 0)}",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+    pdf.ln(2)
+
+    pdf.section_title("5. Asset Inventory")
 
     for asset in assets[:10]:
         asset_findings = [f for f in findings if f.asset_id == asset.id]
-        asset_critical = sum(1 for f in asset_findings if f.severity == "critical")
-        asset_high = sum(1 for f in asset_findings if f.severity == "high")
+        risk_bearing = [
+            f for f in asset_findings if f.status in RISK_BEARING_STATUSES
+        ]
+        asset_critical = sum(1 for f in risk_bearing if f.severity == "critical")
+        asset_high = sum(1 for f in risk_bearing if f.severity == "high")
+        asset_status_counts = {
+            status.value: sum(
+                1 for f in asset_findings if f.status == status.value
+            )
+            for status in FindingStatus
+        }
 
         pdf.set_font("Helvetica", "B", 10)
         pdf.cell(0, 6, f"Asset: {asset.name} (Criticality: {asset.criticality})", new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("Helvetica", "", 9)
-        pdf.cell(0, 5, f"  Findings: {len(asset_findings)} total (Critical: {asset_critical}, High: {asset_high})", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 5, f"  Findings: {len(risk_bearing)} risk-bearing (Critical: {asset_critical}, High: {asset_high})", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(
+            0, 5,
+            "  Status: "
+            + ", ".join(
+                f"{status.value.replace('_', ' ')}={asset_status_counts[status.value]}"
+                for status in FindingStatus
+            ),
+            new_x="LMARGIN", new_y="NEXT",
+        )
 
         domains = db.query(Domain).filter(Domain.asset_id == asset.id).all()
         if domains:
             pdf.cell(0, 5, f"  Domains: {', '.join(d.domain for d in domains)}", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
 
-    pdf.section_title("5. Recent Scan Activity")
+    pdf.section_title("6. Recent Scan Activity")
 
     recent_scans = sorted(scans, key=lambda s: s.started_at or datetime.min, reverse=True)[:10]
     for scan in recent_scans:
@@ -178,12 +214,12 @@ def generate_executive_summary(
             "pending": (107, 114, 128),
         }.get(scan.status, (100, 100, 100))
 
-        pdf.set_text_color(*color_map.get(scan.status, (100, 100, 100)))
+        pdf.set_text_color(*status_color)
         pdf.set_font("Helvetica", "", 9)
         pdf.cell(0, 5, f"  {scan.target} - {scan.status.upper()} - {scan.started_at.strftime('%Y-%m-%d %H:%M') if scan.started_at else 'N/A'}", new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(30, 30, 30)
 
-    pdf.section_title("6. Recommendations")
+    pdf.section_title("7. Recommendations")
 
     recommendations = [
         "Prioritize remediation of Critical and High severity findings.",
