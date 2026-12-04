@@ -31,6 +31,8 @@ from models.scan_history import ScanHistory
 from app.core.config import settings
 from app.scanning import scope as scope_policy
 from services.alerts.email_service import send_email
+from services.findings.state_machine import FindingStatus
+from services.findings.status_filters import RISK_BEARING_STATUSES
 from services.verification import verification_service as verification
 from utils.database import SessionLocal
 from utils.logger import logger
@@ -357,6 +359,7 @@ def _build_digest_body(
         db.query(Finding)
         .filter(
             Finding.organization_id == org_id,
+            Finding.status.in_(RISK_BEARING_STATUSES),
         )
         .all()
     )
@@ -374,6 +377,19 @@ def _build_digest_body(
     sev_lines = []
     for sev in sev_order:
         sev_lines.append(f"  - {sev.upper()}: {by_severity.get(sev, 0)}")
+
+    # Distinct per-status summary across every status (risk-bearing totals
+    # above intentionally exclude resolved/false-positive).
+    status_counts = dict(
+        db.query(Finding.status, func.count(Finding.id))
+        .filter(Finding.organization_id == org_id)
+        .group_by(Finding.status)
+        .all()
+    )
+    status_lines = [
+        f"  - {status.value.upper()}: {status_counts.get(status.value, 0)}"
+        for status in FindingStatus
+    ]
 
     alerts_open = (
         db.query(Alert)
