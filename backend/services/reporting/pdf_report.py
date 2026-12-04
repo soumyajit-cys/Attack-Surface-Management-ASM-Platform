@@ -5,6 +5,8 @@ from io import BytesIO
 from sqlalchemy.orm import Session
 
 from models import Finding, Asset, Organization, ScanHistory, Domain, Subdomain, Port, SSLResult, RiskScore, Alert
+from services.findings.state_machine import FindingStatus
+from services.findings.status_filters import RISK_BEARING_STATUSES
 from utils.logger import logger
 
 
