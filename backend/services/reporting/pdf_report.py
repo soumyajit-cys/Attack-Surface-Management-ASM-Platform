@@ -79,18 +79,25 @@ def generate_executive_summary(
     if asset_id:
         findings_query = findings_query.filter(Finding.asset_id == asset_id)
     findings = findings_query.all()
+    posture_findings = [
+        f for f in findings if f.status in RISK_BEARING_STATUSES
+    ]
 
     scans_query = db.query(ScanHistory).filter(ScanHistory.organization_id == organization_id)
     if asset_id:
         scans_query = scans_query.filter(ScanHistory.asset_id == asset_id)
     scans = scans_query.all()
 
-    critical = sum(1 for f in findings if f.severity == "critical")
-    high = sum(1 for f in findings if f.severity == "high")
-    medium = sum(1 for f in findings if f.severity == "medium")
-    low = sum(1 for f in findings if f.severity == "low")
-    info = sum(1 for f in findings if f.severity == "info")
-    total_findings = len(findings)
+    critical = sum(1 for f in posture_findings if f.severity == "critical")
+    high = sum(1 for f in posture_findings if f.severity == "high")
+    medium = sum(1 for f in posture_findings if f.severity == "medium")
+    low = sum(1 for f in posture_findings if f.severity == "low")
+    info = sum(1 for f in posture_findings if f.severity == "info")
+    total_findings = len(posture_findings)
+    status_counts = {
+        status.value: sum(1 for f in findings if f.status == status.value)
+        for status in FindingStatus
+    }
 
     completed_scans = sum(1 for s in scans if s.status == "completed")
     failed_scans = sum(1 for s in scans if s.status == "failed")
@@ -99,7 +106,7 @@ def generate_executive_summary(
         f"Organization: {org.name}\n"
         f"Report Period: {(datetime.now(timezone.utc) - timedelta(days=30)).strftime('%Y-%m-%d')} to {datetime.now(timezone.utc).strftime('%Y-%m-%d')}\n"
         f"Assets Monitored: {len(assets)}\n"
-        f"Total Findings: {total_findings} (Critical: {critical}, High: {high}, Medium: {medium}, Low: {low}, Info: {sum(1 for f in findings if f.severity == 'info')})\n"
+        f"Total Findings (risk-bearing): {total_findings} (Critical: {critical}, High: {high}, Medium: {medium}, Low: {low}, Info: {info})\n"
         f"Scans Completed: {completed_scans}, Failed: {failed_scans}"
     )
 
