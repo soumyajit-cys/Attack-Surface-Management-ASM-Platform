@@ -409,6 +409,9 @@ def _build_digest_body(
         f"Findings by severity:\n"
         f"{chr(10).join(sev_lines)}\n"
         f"\n"
+        f"Findings by status:\n"
+        f"{chr(10).join(status_lines)}\n"
+        f"\n"
         f"Minimum severity in this digest: {min_severity}\n"
     )
 
