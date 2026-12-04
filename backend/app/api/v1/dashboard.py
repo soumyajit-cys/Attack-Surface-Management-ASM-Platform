@@ -11,6 +11,11 @@ from models.scan_history import ScanHistory
 from app.core.permissions import Permission
 from app.api.deps import Principal, current_principal, require_permissions_dep
 from app.db.session import get_db
+from services.findings.state_machine import FindingStatus
+from services.findings.status_filters import (
+    ACTIONABLE_STATUSES,
+    RISK_BEARING_STATUSES,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -40,6 +45,26 @@ async def get_dashboard(
         .filter(Finding.organization_id == org_id)
         .group_by(Finding.severity)
         .all()
+    )
+
+    by_status = dict(
+        db.query(
+            Finding.status,
+            func.count(Finding.id),
+        )
+        .filter(Finding.organization_id == org_id)
+        .group_by(Finding.status)
+        .all()
+    )
+    findings_by_status = {
+        status.value: by_status.get(status.value, 0)
+        for status in FindingStatus
+    }
+    risk_bearing_findings = sum(
+        findings_by_status[status] for status in RISK_BEARING_STATUSES
+    )
+    actionable_findings = sum(
+        findings_by_status[status] for status in ACTIONABLE_STATUSES
     )
 
     scans_total = db.query(ScanHistory).filter(
