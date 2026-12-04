@@ -170,6 +170,7 @@ def recalculate_asset_risk_score(
     from models.finding import Finding
     from models.asset import Asset
     from models.risk_score import RiskScore
+    from services.findings.status_filters import RISK_BEARING_STATUSES
 
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
@@ -178,10 +179,8 @@ def recalculate_asset_risk_score(
     findings = db.query(Finding).filter(
         Finding.asset_id == asset_id,
         Finding.organization_id == asset.organization_id,
+        Finding.status.in_(RISK_BEARING_STATUSES),
     ).all()
-
-    if not findings:
-        return 0.0
 
     effective_exposure = (exposure or asset.exposure or "internet").lower()
     exposure_mult = EXPOSURE_MULTIPLIER.get(effective_exposure, 1.0)

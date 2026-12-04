@@ -244,6 +244,7 @@ def bulk_update_status(
         events: list[FindingEvent] = []
         results: list[dict[str, Any]] = []
         updated_count = 0
+        changed_asset_ids: set[int] = set()
 
         # Nothing above mutated ORM state: only now do we apply the batch.
         for item in ordered:
@@ -259,6 +260,7 @@ def bulk_update_status(
                     finding.suppression_reason = justification
                     finding.suppressed_by = actor_id
                 finding.version += 1
+                changed_asset_ids.add(finding.asset_id)
                 events.append(
                     FindingEvent(
                         finding_id=finding.id,
@@ -273,6 +275,13 @@ def bulk_update_status(
             results.append(_result(finding, changed=changed))
 
         db.add_all(events)
+        if changed_asset_ids:
+            # Same transaction as the status mutations: recalculation failure
+            # rolls back every status change and audit event in the batch.
+            from services.scoring.risk_engine import recalculate_asset_risk_score
+
+            for asset_id in sorted(changed_asset_ids):
+                recalculate_asset_risk_score(db, asset_id)
         db.commit()
         return {"updated_count": updated_count, "items": results}
     except Exception:
