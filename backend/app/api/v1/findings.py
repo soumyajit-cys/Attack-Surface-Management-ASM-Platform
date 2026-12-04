@@ -367,6 +367,12 @@ async def patch_finding(
         finding.version += 1
 
     try:
+        if status_changed:
+            # Same transaction as the status mutation: a failure here rolls
+            # back both the finding update and the risk-score write.
+            from services.scoring.risk_engine import recalculate_asset_risk_score
+
+            recalculate_asset_risk_score(db, finding.asset_id)
         db.commit()
     except Exception:
         db.rollback()
