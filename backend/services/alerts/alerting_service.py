@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from models import Alert, AlertIntegration, AlertChannel, EmailDigestConfig, AlertSeverity, Finding, Asset
 from app.core.crypto import UndecryptableSecret
 from services.alerts.email_service import send_email
+from services.findings.status_filters import DISMISSED_STATUSES, RISK_BEARING_STATUSES
 from utils.egress import EgressBlocked, fetch_url_validated, validate_webhook_url
 from utils.logger import logger
 from config import settings
