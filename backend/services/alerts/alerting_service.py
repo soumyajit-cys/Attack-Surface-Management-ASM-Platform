@@ -364,7 +364,17 @@ def _load_integrations(db: Session, organization_id: int) -> list:
 
 
 async def process_finding_alerts(db: Session, finding: Finding, asset: Asset) -> None:
-    """Dispatch finding to all matching alert integrations for the org."""
+    """Dispatch finding to all matching alert integrations for the org.
+
+    Dismissed findings (resolved / false-positive) are never dispatched;
+    accepted-risk findings remain real exposure and still alert.
+    """
+    if (finding.status or "open") in DISMISSED_STATUSES:
+        logger.debug(
+            "Skipping alert for dismissed finding %s (status=%s)",
+            finding.id, finding.status,
+        )
+        return
     integrations = _load_integrations(db, asset.organization_id)
     skipped = await _dispatch_finding_to_integrations(
         db, integrations, finding, asset
@@ -467,6 +477,7 @@ async def send_email_digest(db: Session, config: EmailDigestConfig) -> bool:
     findings = db.query(FindingModel).join(AssetModel).filter(
         FindingModel.organization_id == config.organization_id,
         FindingModel.created_at >= since,
+        FindingModel.status.in_(RISK_BEARING_STATUSES),
         FindingModel.severity.in_([s.value for s in AlertSeverity if SEVERITY_ORDER[s] >= SEVERITY_ORDER[config.min_severity]]),
     ).order_by(FindingModel.created_at.desc()).limit(50).all()
 
