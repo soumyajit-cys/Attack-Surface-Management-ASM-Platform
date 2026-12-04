@@ -50,6 +50,7 @@ async def export_findings_csv_endpoint(
         asset_id=data.asset_id,
         since=data.since,
         severity=data.severity,
+        status=normalize_status_filter(data.status),
     )
     return Response(
         content=csv_content,
@@ -188,7 +189,9 @@ async def finding_detail_pdf(
         raise NotFoundError("Finding not found", code="finding_not_found")
 
     try:
-        pdf_bytes = generate_finding_detail_pdf(db, finding_id)
+        pdf_bytes = generate_finding_detail_pdf(
+            db, finding_id, principal.organization_id
+        )
     except RuntimeError:
         # Static on purpose: the RuntimeError text carries deployment
         # internals (e.g. the fpdf2 install hint) that must not leak.
