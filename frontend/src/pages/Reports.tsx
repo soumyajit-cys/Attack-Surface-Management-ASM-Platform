@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
+import { FINDING_STATUS_OPTIONS } from '../lib/statusBadges'
 import {
   FileText,
   FileSpreadsheet,
@@ -18,6 +19,13 @@ export function Reports() {
   const [pdfLoading, setPdfLoading] = useState(false)
   const [dateRange, setDateRange] = useState({ start: '', end: '' })
   const [severityFilter, setSeverityFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
+
+  const toggleStatus = (status: string) => {
+    setStatusFilter((current) =>
+      current.includes(status) ? current.filter((value) => value !== status) : [...current, status],
+    )
+  }
 
   const downloadBlob = (blob: Blob, filename: string) => {
     const url = window.URL.createObjectURL(blob)
@@ -36,6 +44,7 @@ export function Reports() {
       const blob = await api.exportFindingsCsv({
         since: dateRange.start || undefined,
         severity: severityFilter || undefined,
+        status: statusFilter.length ? statusFilter : undefined,
       })
       downloadBlob(blob, `findings_${new Date().toISOString().split('T')[0]}.csv`)
       addToast({ type: 'success', title: 'Export complete', message: 'Findings CSV downloaded' })
@@ -229,6 +238,23 @@ export function Reports() {
                 <option value="info">Info</option>
               </select>
             </div>
+          </div>
+          <div className="mt-4">
+            <span className="label">Status Filter</span>
+            <div className="flex flex-wrap gap-3" aria-label="Status filter">
+              {FINDING_STATUS_OPTIONS.map((option) => (
+                <label key={option.value} className="flex items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="rounded border-gray-300"
+                    checked={statusFilter.includes(option.value)}
+                    onChange={() => toggleStatus(option.value)}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mt-1">No selection exports all statuses.</p>
           </div>
         </div>
         <div className="p-4 divide-y divide-gray-200">

@@ -4,6 +4,11 @@ import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
 import type { Finding } from '../lib/types'
 import { SEVERITY_COLORS } from '../lib/types'
+import {
+  FINDING_STATUS_OPTIONS,
+  findingStatusBadgeClass,
+  findingStatusLabel,
+} from '../lib/statusBadges'
 import { Search, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 
 const PAGE_SIZE = 20
@@ -17,6 +22,7 @@ export function Findings() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [severityFilter, setSeverityFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
 
   const fetchFindings = async () => {
     setLoading(true)
@@ -25,6 +31,7 @@ export function Findings() {
         page,
         page_size: PAGE_SIZE,
         severity: severityFilter || undefined,
+        status: statusFilter || undefined,
       })
       setFindings(data.items)
       setTotal(data.total)
@@ -41,7 +48,7 @@ export function Findings() {
 
   useEffect(() => {
     fetchFindings()
-  }, [page, severityFilter])
+  }, [page, severityFilter, statusFilter])
 
   const filteredFindings = findings.filter((f) =>
     f.title.toLowerCase().includes(search.toLowerCase()),
@@ -83,6 +90,22 @@ export function Findings() {
             <option value="low">Low</option>
             <option value="info">Info</option>
           </select>
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value)
+              setPage(1)
+            }}
+            className="input w-44"
+          >
+            <option value="">All Statuses</option>
+            {FINDING_STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="overflow-x-auto">
@@ -94,6 +117,9 @@ export function Findings() {
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Severity
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Status
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Category
@@ -127,6 +153,11 @@ export function Findings() {
                       {finding.severity.charAt(0).toUpperCase() + finding.severity.slice(1)}
                     </span>
                   </td>
+                  <td className="px-4 py-4">
+                    <span className={`badge ${findingStatusBadgeClass(finding.status ?? 'open')}`}>
+                      {findingStatusLabel(finding.status ?? 'open')}
+                    </span>
+                  </td>
                   <td className="px-4 py-4 text-gray-500 capitalize">
                     {finding.category.replace('_', ' ')}
                   </td>
@@ -140,14 +171,14 @@ export function Findings() {
               ))}
               {loading && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={6} className="px-4 py-12 text-center text-gray-500">
                     <Loader2 className="w-6 h-6 animate-spin inline-block text-primary-600" />
                   </td>
                 </tr>
               )}
               {!loading && filteredFindings.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={6} className="px-4 py-12 text-center text-gray-500">
                     No findings found
                   </td>
                 </tr>

@@ -41,3 +41,56 @@ export function verificationBadgeClass(status: string): string {
       return 'text-gray-600 bg-gray-100'
   }
 }
+
+/**
+ * Finding workflow status badge classes (Phase 4b.4).
+ *
+ * ``accepted_risk`` is deliberately amber (real, deferred exposure) while
+ * ``false_positive`` is neutral gray: the two dismissed states must never
+ * look interchangeable.
+ */
+export function findingStatusBadgeClass(status: string): string {
+  switch (status) {
+    case 'open':
+      return 'text-danger-700 bg-danger-100'
+    case 'in_progress':
+      return 'text-warning-700 bg-warning-100'
+    case 'accepted_risk':
+      return 'text-amber-700 bg-amber-100'
+    case 'resolved':
+      return 'text-success-700 bg-success-100'
+    case 'false_positive':
+      return 'text-gray-600 bg-gray-100'
+    default:
+      return 'text-gray-600 bg-gray-100'
+  }
+}
+
+export function findingStatusLabel(status: string): string {
+  switch (status) {
+    case 'open':
+      return 'Open'
+    case 'in_progress':
+      return 'In Progress'
+    case 'accepted_risk':
+      return 'Accepted Risk'
+    case 'resolved':
+      return 'Resolved'
+    case 'false_positive':
+      return 'False Positive'
+    default:
+      return status
+  }
+}
+
+/** Ordered options for filters and summaries (all five statuses). */
+export const FINDING_STATUS_OPTIONS: ReadonlyArray<{
+  value: string
+  label: string
+}> = [
+  { value: 'open', label: 'Open' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'accepted_risk', label: 'Accepted Risk' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'false_positive', label: 'False Positive' },
+]

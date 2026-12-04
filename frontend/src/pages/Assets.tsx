@@ -12,6 +12,10 @@ interface Asset {
   updated_at: string
   domains_count: number
   findings_count: number
+  findings_count_active?: number
+  findings_count_accepted_risk?: number
+  findings_count_resolved?: number
+  findings_count_false_positive?: number
   open_ports: number
   risk_score: number
 }
@@ -179,7 +183,15 @@ export function Assets() {
                     </span>
                   </td>
                   <td className="px-4 py-4 text-gray-900">{asset.domains_count}</td>
-                  <td className="px-4 py-4 text-gray-900">{asset.findings_count}</td>
+                  <td className="px-4 py-4">
+                    <div className="text-gray-900">{asset.findings_count}</div>
+                    <div className="text-xs text-gray-500">
+                      {asset.findings_count_active ?? 0} active ·{' '}
+                      {asset.findings_count_accepted_risk ?? 0} accepted ·{' '}
+                      {asset.findings_count_resolved ?? 0} resolved ·{' '}
+                      {asset.findings_count_false_positive ?? 0} false positive
+                    </div>
+                  </td>
                   <td className="px-4 py-4 text-gray-900">{asset.open_ports}</td>
                   <td className="px-4 py-4">
                     <span

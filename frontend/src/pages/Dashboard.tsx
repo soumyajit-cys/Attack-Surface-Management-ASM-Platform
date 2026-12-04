@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
 import type { ChangeEvent, DashboardData, Scan } from '../lib/types'
+import { FINDING_STATUS_OPTIONS, findingStatusBadgeClass } from '../lib/statusBadges'
 import {
   Server,
   AlertTriangle,
@@ -189,6 +190,31 @@ export function Dashboard() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="card p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <h3 className="text-lg font-semibold text-gray-900">Findings by Status</h3>
+          <p className="text-sm text-gray-500">
+            {data?.risk_bearing_findings ?? 0} risk-bearing · {data?.actionable_findings ?? 0}{' '}
+            actionable · {data?.total_findings_all_time ?? data?.findings ?? 0} all time
+          </p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {FINDING_STATUS_OPTIONS.map((option) => {
+            const counts = data?.findings_by_status as Record<string, number> | undefined
+            return (
+              <div key={option.value} className="rounded-lg border border-gray-200 p-3">
+                <span className={`badge ${findingStatusBadgeClass(option.value)}`}>
+                  {option.label}
+                </span>
+                <p className="text-2xl font-bold text-gray-900 mt-2">
+                  {counts?.[option.value] ?? 0}
+                </p>
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

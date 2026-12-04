@@ -419,8 +419,18 @@ class ApiClient {
     severity?: string
     category?: string
     asset_id?: number
+    /**
+     * One or more workflow statuses. Arrays are comma-joined because the
+     * backend accepts repeated *and* comma-separated ``status`` values;
+     * comma-joining avoids axios's default ``status[]=`` array encoding.
+     */
+    status?: string | string[]
   }): Promise<PaginatedResponse<Finding>> {
-    return this.get<PaginatedResponse<Finding>>('/findings', { params })
+    const { status, ...rest } = params ?? {}
+    const normalized = Array.isArray(status) ? status.join(',') : status
+    return this.get<PaginatedResponse<Finding>>('/findings', {
+      params: { ...rest, ...(normalized ? { status: normalized } : {}) },
+    })
   }
 
   async getFinding(findingId: number): Promise<Finding> {
@@ -638,7 +648,13 @@ class ApiClient {
   }
 
   // ── reports ────────────────────────────────────────────────────────────────
-  async exportFindingsCsv(params?: { asset_id?: number; since?: string; severity?: string }) {
+  async exportFindingsCsv(params?: {
+    asset_id?: number
+    since?: string
+    severity?: string
+    /** Optional workflow-status filter (all statuses by default). */
+    status?: string[]
+  }) {
     return this.post<Blob>('/reports/export/findings/csv', params ?? {}, {
       responseType: 'blob',
     })

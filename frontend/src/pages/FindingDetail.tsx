@@ -4,6 +4,7 @@ import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
 import type { Finding } from '../lib/types'
 import { SEVERITY_COLORS } from '../lib/types'
+import { findingStatusBadgeClass, findingStatusLabel } from '../lib/statusBadges'
 import { ArrowLeft } from 'lucide-react'
 
 export function FindingDetail() {
@@ -68,6 +69,9 @@ export function FindingDetail() {
             <div className="flex items-center gap-2 mt-1">
               <span className={`badge ${SEVERITY_COLORS[finding.severity] || 'badge-info'}`}>
                 {finding.severity.toUpperCase()}
+              </span>
+              <span className={`badge ${findingStatusBadgeClass(finding.status ?? 'open')}`}>
+                {findingStatusLabel(finding.status ?? 'open')}
               </span>
               <span className="text-sm text-gray-500 capitalize">
                 {finding.category.replace('_', ' ')}
@@ -159,6 +163,42 @@ export function FindingDetail() {
                   <dt className="text-sm text-gray-500">Created</dt>
                   <dd className="font-medium text-gray-900">
                     {new Date(finding.created_at).toLocaleString()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">Status</dt>
+                  <dd className="font-medium text-gray-900">
+                    <span className={`badge ${findingStatusBadgeClass(finding.status ?? 'open')}`}>
+                      {findingStatusLabel(finding.status ?? 'open')}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">Assigned To</dt>
+                  <dd className="font-medium text-gray-900">
+                    {finding.assigned_to != null ? `User #${finding.assigned_to}` : 'Unassigned'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">Version</dt>
+                  <dd className="font-medium text-gray-900">{finding.version ?? 1}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">First Seen</dt>
+                  <dd className="font-medium text-gray-900">
+                    {finding.first_seen_at ? new Date(finding.first_seen_at).toLocaleString() : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">Last Seen</dt>
+                  <dd className="font-medium text-gray-900">
+                    {finding.last_seen_at ? new Date(finding.last_seen_at).toLocaleString() : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-gray-500">Resolved At</dt>
+                  <dd className="font-medium text-gray-900">
+                    {finding.resolved_at ? new Date(finding.resolved_at).toLocaleString() : '—'}
                   </dd>
                 </div>
               </div>

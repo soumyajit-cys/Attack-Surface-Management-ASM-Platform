@@ -8,6 +8,9 @@ export interface DigestConfig {
   is_active: boolean
 }
 
+/** Workflow status values shared by the API and UI (Phase 4b.4). */
+export type FindingStatus = 'open' | 'in_progress' | 'accepted_risk' | 'resolved' | 'false_positive'
+
 export interface Finding {
   id: number
   asset_id: number
@@ -20,6 +23,15 @@ export interface Finding {
   cve_ids?: string[] | null
   cvss_score?: number | null
   created_at: string
+  /** Workflow status; older payloads may omit it, so treat as optional. */
+  status?: FindingStatus | string | null
+  /** User id the finding is assigned to, if any. */
+  assigned_to?: number | null
+  /** Optimistic-concurrency version for workflow mutations. */
+  version?: number
+  resolved_at?: string | null
+  first_seen_at?: string | null
+  last_seen_at?: string | null
   /** Confidence score (0.0-1.0) for fingerprint-derived findings. */
   confidence?: number | null
   /** Stable dedupe key for rescan deduplication. */
@@ -85,6 +97,10 @@ export interface Asset {
   updated_at: string
   domains_count: number
   findings_count: number
+  findings_count_active?: number
+  findings_count_accepted_risk?: number
+  findings_count_resolved?: number
+  findings_count_false_positive?: number
   open_ports: number
   risk_score: number
 }
@@ -147,6 +163,10 @@ export interface AssetDetailData {
   risk_score: number
   domains_count: number
   findings_count: number
+  findings_count_active?: number
+  findings_count_accepted_risk?: number
+  findings_count_resolved?: number
+  findings_count_false_positive?: number
   open_ports: number
   domains: AssetDomain[]
 }
@@ -250,6 +270,13 @@ export interface DashboardData {
   medium: number
   low: number
   info: number
+  /** Real exposure: open + in_progress + accepted_risk (Phase 4b.4). */
+  risk_bearing_findings?: number
+  /** Work still to do: open + in_progress. */
+  actionable_findings?: number
+  total_findings_all_time?: number
+  /** All five statuses are always present, including zero counts. */
+  findings_by_status?: Record<FindingStatus, number>
   scans_total?: number
   scans_completed?: number
   avg_risk_score?: number

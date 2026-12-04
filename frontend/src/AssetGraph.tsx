@@ -35,6 +35,13 @@ const NODE_COLORS: Record<string, string> = {
   finding: '#db2777',
 }
 
+/** Risk-bearing finding statuses get distinct node colors (Phase 4b.4). */
+const FINDING_STATUS_COLORS: Record<string, string> = {
+  open: '#dc2626',
+  in_progress: '#f59e0b',
+  accepted_risk: '#7c3aed',
+}
+
 const NODE_RADIUS: Record<string, number> = {
   asset: 20,
   domain: 16,
@@ -91,7 +98,12 @@ export const AssetGraph: React.FC<AssetGraphProps> = ({ data, width = 800, heigh
     node
       .append('circle')
       .attr('r', (d: GraphNode) => NODE_RADIUS[d.type])
-      .attr('fill', (d: GraphNode) => NODE_COLORS[d.type] || '#6b7280')
+      .attr('fill', (d: GraphNode) => {
+        if (d.type === 'finding' && d.data.status) {
+          return FINDING_STATUS_COLORS[String(d.data.status)] || NODE_COLORS.finding
+        }
+        return NODE_COLORS[d.type] || '#6b7280'
+      })
       .attr('stroke', '#fff')
       .attr('stroke-width', 2)
 
@@ -101,7 +113,12 @@ export const AssetGraph: React.FC<AssetGraphProps> = ({ data, width = 800, heigh
       .attr('text-anchor', 'middle')
       .attr('font-size', '10px')
       .attr('fill', '#374151')
-      .text((d: GraphNode) => d.label)
+      .text((d: GraphNode) => {
+        if (d.type === 'finding' && d.data.status) {
+          return `${d.label} [${String(d.data.status)}]`
+        }
+        return d.label
+      })
       .style('pointer-events', 'none')
 
     node.append('title').text((d: GraphNode) => {
@@ -178,6 +195,21 @@ export const AssetGraph: React.FC<AssetGraphProps> = ({ data, width = 800, heigh
               style={{ backgroundColor: color }}
             />
             {type.charAt(0).toUpperCase() + type.slice(1)}
+          </span>
+        ))}
+      </div>
+      <div
+        className="mt-2 flex flex-wrap gap-4 text-xs text-gray-600"
+        aria-label="Finding status legend"
+      >
+        {Object.entries(FINDING_STATUS_COLORS).map(([status, color]) => (
+          <span key={status} className="flex items-center gap-1">
+            <span
+              className="w-3 h-3 rounded-full"
+              aria-hidden="true"
+              style={{ backgroundColor: color }}
+            />
+            {status.replace('_', ' ')}
           </span>
         ))}
       </div>

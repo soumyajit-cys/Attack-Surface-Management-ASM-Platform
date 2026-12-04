@@ -152,7 +152,35 @@ export function AssetDetail() {
         </div>
       </div>
 
-      {/* Tabs */}
+      <div className="card p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Finding Status</h2>
+          <span className="text-sm text-gray-500">{asset.findings_count} total</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div>
+            <p className="text-sm text-gray-500">Active</p>
+            <p className="text-2xl font-bold text-gray-900">{asset.findings_count_active ?? 0}</p>
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">Accepted Risk</p>
+            <p className="text-2xl font-bold text-gray-900">
+              {asset.findings_count_accepted_risk ?? 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">Resolved</p>
+            <p className="text-2xl font-bold text-gray-900">{asset.findings_count_resolved ?? 0}</p>
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">False Positive</p>
+            <p className="text-2xl font-bold text-gray-900">
+              {asset.findings_count_false_positive ?? 0}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div className="card">
         <div className="border-b border-gray-200">
           <div className="flex gap-1 px-6" role="tablist" aria-label="Asset details">
