@@ -269,6 +269,7 @@ async def patch_finding(
     justification = body.get("justification")
 
     workflow_changed = False
+    status_changed = False
 
     # Status transition
     if new_status is not None and new_status != finding.status:
@@ -302,6 +303,7 @@ async def patch_finding(
         old_status = finding.status
         finding.status = new_status
         workflow_changed = True
+        status_changed = True
 
         from models.finding_event import FindingEvent
 
