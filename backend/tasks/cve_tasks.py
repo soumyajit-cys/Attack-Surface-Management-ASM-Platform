@@ -26,6 +26,7 @@ from models.asset import Asset
 from models.domain import Domain
 from models.finding import Finding
 from services.findings.upsert import upsert_finding
+from services.findings.status_filters import DISMISSED_STATUSES
 from models.port import Port
 from models.subdomain import Subdomain
 from services.enrichment.cve_service import enrich_service_banner
@@ -199,6 +200,8 @@ def _dispatch_alerts(db, findings: list[Finding], asset: Asset) -> None:
     from services.alerts.alerting_service import process_finding_alerts
 
     for finding in findings:
+        if (finding.status or "open") in DISMISSED_STATUSES:
+            continue
         try:
             _run_async(lambda f=finding: process_finding_alerts(db, f, asset))
         except Exception:
