@@ -107,6 +107,7 @@ async def list_findings(
     severity: str | None = None,
     category: str | None = None,
     asset_id: int | None = None,
+    status: list[str] | None = Query(default=None),
     db: Session = Depends(get_db),
     principal: Principal = Depends(_FINDINGS_DEP),
 ):
@@ -120,6 +121,9 @@ async def list_findings(
         query = query.filter(Finding.category == category)
     if asset_id:
         query = query.filter(Finding.asset_id == asset_id)
+    statuses = normalize_status_filter(status)
+    if statuses:
+        query = query.filter(Finding.status.in_(statuses))
 
     total = query.count()
 
@@ -146,6 +150,12 @@ async def list_findings(
                 "cve_ids": getattr(f, "cve_ids", None),
                 "cvss_score": getattr(f, "cvss_score", None),
                 "created_at": f.created_at,
+                "status": f.status,
+                "assigned_to": f.assigned_to,
+                "version": f.version,
+                "resolved_at": f.resolved_at,
+                "first_seen_at": f.first_seen_at,
+                "last_seen_at": f.last_seen_at,
                 "asset_name": _asset_name(db, f.asset_id, principal.organization_id),
             }
             for f in items
@@ -192,6 +202,12 @@ async def get_finding(
         "cvss_score": getattr(finding, "cvss_score", None),
         "created_at": finding.created_at,
         "updated_at": finding.updated_at,
+        "status": finding.status,
+        "assigned_to": finding.assigned_to,
+        "version": finding.version,
+        "resolved_at": finding.resolved_at,
+        "first_seen_at": finding.first_seen_at,
+        "last_seen_at": finding.last_seen_at,
     }
 
 
