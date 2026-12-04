@@ -246,13 +246,28 @@ def generate_executive_summary(
 def generate_finding_detail_pdf(
     db: Session,
     finding_id: int,
+    organization_id: int,
 ) -> bytes:
     if not FPDF_AVAILABLE:
         raise RuntimeError("fpdf2 not installed. Install with: pip install fpdf2")
 
-    finding = db.query(Finding).filter(Finding.id == finding_id).first()
+    finding = db.query(Finding).filter(
+        Finding.id == finding_id,
+        Finding.organization_id == organization_id,
+    ).first()
     if not finding:
         raise ValueError("Finding not found")
+
+    def _dt(value) -> str:
+        return value.strftime("%Y-%m-%d %H:%M:%S UTC") if value else "N/A"
+
+    from models.user import User
+
+    def _user_name(user_id):
+        if not user_id:
+            return None
+        user = db.query(User).filter(User.id == user_id).first()
+        return user.username if user else str(user_id)
 
     pdf = PDFReport()
     pdf.alias_nb_pages()
@@ -278,12 +293,23 @@ def generate_finding_detail_pdf(
     pdf.set_text_color(30, 30, 30)
 
     pdf.cell(0, 6, f"Category: {finding.category or 'N/A'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Status: {(finding.status or 'open').replace('_', ' ').upper()}", new_x="LMARGIN", new_y="NEXT")
+
+    assignee = _user_name(finding.assigned_to)
+    pdf.cell(0, 6, f"Assigned To: {assignee or 'Unassigned'}", new_x="LMARGIN", new_y="NEXT")
 
     asset = db.query(Asset).filter(Asset.id == finding.asset_id).first()
     if asset:
         pdf.cell(0, 6, f"Asset: {asset.name}", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.cell(0, 6, f"Created: {finding.created_at.strftime('%Y-%m-%d %H:%M:%S UTC') if finding.created_at else 'N/A'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Created: {_dt(finding.created_at)}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"First Seen: {_dt(finding.first_seen_at)}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Last Seen: {_dt(finding.last_seen_at)}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Resolved At: {_dt(finding.resolved_at)}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Resolved By: {_user_name(finding.resolved_by) or 'N/A'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Suppression Reason: {finding.suppression_reason or 'N/A'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Suppressed By: {_user_name(finding.suppressed_by) or 'N/A'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Suppressed Until: {_dt(finding.suppressed_until)}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(5)
 
     pdf.section_title("Description")
