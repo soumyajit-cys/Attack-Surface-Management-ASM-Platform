@@ -14,6 +14,7 @@ def export_findings_csv(
     asset_id: Optional[int] = None,
     since: Optional[datetime] = None,
     severity: Optional[str] = None,
+    status: Optional[list[str]] = None,
 ) -> str:
     query = db.query(Finding).join(Asset).filter(
         Finding.organization_id == organization_id,
@@ -27,6 +28,9 @@ def export_findings_csv(
 
     if severity:
         query = query.filter(Finding.severity == severity)
+
+    if status:
+        query = query.filter(Finding.status.in_(status))
 
     findings = query.order_by(Finding.created_at.desc()).all()
 
@@ -52,6 +56,11 @@ def export_findings_csv(
         "Description",
         "Recommendation",
         "Created At",
+        "Status",
+        "Assigned To",
+        "Resolved At",
+        "First Seen",
+        "Last Seen",
     ])
 
     for f in findings:
@@ -65,6 +74,11 @@ def export_findings_csv(
             f.description or "",
             f.recommendation or "",
             f.created_at.isoformat() if f.created_at else "",
+            f.status or "",
+            f.assigned_to if f.assigned_to is not None else "",
+            f.resolved_at.isoformat() if f.resolved_at else "",
+            f.first_seen_at.isoformat() if f.first_seen_at else "",
+            f.last_seen_at.isoformat() if f.last_seen_at else "",
         ])
 
     return output.getvalue()
