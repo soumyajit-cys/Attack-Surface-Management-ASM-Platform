@@ -21,6 +21,11 @@ from app.core.errors import NotFoundError
 from app.core.permissions import Permission
 from app.api.deps import Principal, current_principal, require_permissions_dep
 from app.db.session import get_db
+from services.findings.state_machine import FindingStatus
+from services.findings.status_filters import (
+    ACTIONABLE_STATUSES,
+    RISK_BEARING_STATUSES,
+)
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -105,12 +110,14 @@ def _asset_counts(db: Session, org_id: int, assets) -> dict[int, dict]:
     if not ids:
         return {}
 
-    finding_counts = dict(
-        db.query(Finding.asset_id, func.count(Finding.id))
+    finding_status_counts: dict[int, dict[str, int]] = {}
+    for asset_id, status, count in (
+        db.query(Finding.asset_id, Finding.status, func.count(Finding.id))
         .filter(Finding.asset_id.in_(ids), Finding.organization_id == org_id)
-        .group_by(Finding.asset_id)
+        .group_by(Finding.asset_id, Finding.status)
         .all()
-    )
+    ):
+        finding_status_counts.setdefault(asset_id, {})[status] = count
 
     sub_ids = {
         s.id
