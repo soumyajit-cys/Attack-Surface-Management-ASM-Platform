@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { Findings } from './Findings'
@@ -19,7 +19,10 @@ vi.mock('../components/ui/Toaster', () => ({
 
 import { api } from '../lib/api'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 function renderWithRouter(ui: React.ReactElement) {
   return render(<MemoryRouter>{ui}</MemoryRouter>)
@@ -214,5 +217,65 @@ describe('Findings page', () => {
       'www.example.com CNAME chain points to GitHub Pages',
     )
     expect(document.body.textContent).toContain('which appears unclaimed')
+  })
+
+  it('renders the workflow status badge for each finding', async () => {
+    vi.mocked(api.getFindings).mockResolvedValue({
+      total: 2,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          id: 1,
+          title: 'Accepted risk finding',
+          severity: 'high',
+          category: 'headers',
+          description: 'd',
+          recommendation: 'r',
+          status: 'accepted_risk',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+        },
+        {
+          id: 2,
+          title: 'False positive finding',
+          severity: 'low',
+          category: 'headers',
+          description: 'd',
+          recommendation: 'r',
+          status: 'false_positive',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+        },
+      ],
+    })
+    renderWithRouter(<Findings />)
+
+    await screen.findByText('Accepted risk finding')
+    const accepted = await screen.findAllByText('Accepted Risk')
+    expect(accepted.some((el) => el.tagName === 'SPAN')).toBe(true)
+    const falsePositive = await screen.findAllByText('False Positive')
+    expect(falsePositive.some((el) => el.tagName === 'SPAN')).toBe(true)
+  })
+
+  it('passes the selected status filter to the API and resets to page 1', async () => {
+    vi.mocked(api.getFindings).mockResolvedValue({
+      total: 0,
+      page: 1,
+      page_size: 20,
+      items: [],
+    })
+    renderWithRouter(<Findings />)
+
+    const statusSelect = await screen.findByLabelText('Filter by status')
+    fireEvent.change(statusSelect, { target: { value: 'resolved' } })
+
+    await waitFor(() => {
+      expect(api.getFindings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'resolved', page: 1 }),
+      )
+    })
   })
 })
