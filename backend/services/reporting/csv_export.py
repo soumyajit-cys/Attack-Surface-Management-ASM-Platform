@@ -141,6 +141,15 @@ def export_assets_csv(
         )
         severity_by_asset = {(aid, sev): c for aid, sev, c in severity_counts}
 
+        status_counts = (
+            db.query(Finding.asset_id, Finding.status, func.count(Finding.id))
+            .filter(Finding.asset_id.in_(asset_ids))
+            .group_by(Finding.asset_id, Finding.status)
+            .all()
+        )
+        for aid, status, count in status_counts:
+            status_by_asset.setdefault(aid, {})[status] = count
+
         risk_by_asset = {
             r.asset_id: r
             for r in db.query(RiskScore).filter(
@@ -163,6 +172,10 @@ def export_assets_csv(
         "Finding Count (Low)",
         "Risk Score",
         "Created At",
+        "Active Findings",
+        "Accepted Risk",
+        "Resolved",
+        "False Positive",
     ])
 
     for asset in assets:
