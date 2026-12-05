@@ -263,10 +263,14 @@ def test_assets_csv_appends_status_breakdown(
 # ── PDF ──────────────────────────────────────────────────────────────────────
 
 class _RecordingPDF:
-    """Minimal stand-in that records every rendered string."""
+    """Minimal stand-in that records rendered strings and their text colors."""
 
     def __init__(self, *args, **kwargs):
         self.texts: list[str] = []
+        self.current_color: tuple[int, int, int] | None = None
+        self.colored_texts: list[
+            tuple[str, tuple[int, int, int] | None]
+        ] = []
 
     def alias_nb_pages(self, *a, **k):
         pass
@@ -280,8 +284,9 @@ class _RecordingPDF:
     def set_font(self, *a, **k):
         pass
 
-    def set_text_color(self, *a, **k):
-        pass
+    def set_text_color(self, r=None, g=None, b=None, *a, **k):
+        if r is not None and g is not None and b is not None:
+            self.current_color = (r, g, b)
 
     def set_draw_color(self, *a, **k):
         pass
@@ -301,6 +306,7 @@ class _RecordingPDF:
     def cell(self, w=0, h=0, text="", *a, **k):
         if text:
             self.texts.append(str(text))
+            self.colored_texts.append((str(text), self.current_color))
 
     def output(self):
         return b"%PDF-1.4 fake"
