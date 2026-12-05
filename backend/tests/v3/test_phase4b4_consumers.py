@@ -497,6 +497,288 @@ def test_bulk_status_recalculates_risk_for_changed_assets(
     assert stored.score == 0.0
 
 
+def test_patch_recalculation_failure_rolls_back_status_and_risk(
+    client, db, org_factory, auth_headers, monkeypatch
+):
+    """A recalc exception after mutation must roll back status, version,
+    audit event and RiskScore writes from the same transaction."""
+    from services.scoring import risk_engine
+    from services.scoring.risk_engine import (
+        recalculate_asset_risk_score as real_recalculate,
+    )
+
+    org, _, asset = _seed_org_with_asset(db, org_factory, "risk_patch_fail")
+    finding = _add_finding(
+        db, org, asset, "patch recalc fail", status="open", severity="critical"
+    )
+    db.commit()
+    db.refresh(finding)
+    finding_id = finding.id
+    original_version = finding.version
+
+    assert real_recalculate(db, asset.id) > 0.0
+    db.commit()
+    db.expire_all()
+    baseline = (
+        db.query(RiskScore).filter(RiskScore.asset_id == asset.id).one().score
+    )
+    assert baseline > 0.0
+    assert (
+        db.query(FindingEvent)
+        .filter(
+            FindingEvent.finding_id == finding_id,
+            FindingEvent.event_type == "status_change",
+        )
+        .count()
+        == 0
+    )
+
+    def recalculate_then_fail(db_session, asset_id, *a, **k):
+        real_recalculate(db_session, asset_id, *a, **k)
+        raise RuntimeError("risk recalculation failed")
+
+    monkeypatch.setattr(
+        risk_engine, "recalculate_asset_risk_score", recalculate_then_fail
+    )
+
+    with pytest.raises(RuntimeError):
+        client.patch(
+            f"/api/v1/findings/{finding_id}",
+            json={"status": "resolved"},
+            headers={
+                **auth_headers("p4b4_risk_patch_fail"),
+                "If-Match": str(original_version),
+            },
+        )
+
+    db.expire_all()
+    refreshed = db.query(Finding).filter(Finding.id == finding_id).one()
+    assert refreshed.status == "open"
+    assert refreshed.version == original_version
+    assert refreshed.resolved_at is None
+    assert (
+        db.query(FindingEvent)
+        .filter(
+            FindingEvent.finding_id == finding_id,
+            FindingEvent.event_type == "status_change",
+        )
+        .count()
+        == 0
+    )
+    stored = db.query(RiskScore).filter(RiskScore.asset_id == asset.id).one()
+    assert stored.score == baseline
+
+
+def test_bulk_recalculation_failure_rolls_back_every_item(
+    client, db, org_factory, auth_headers, monkeypatch
+):
+    """A recalc exception mid-batch must roll back every finding and both
+    RiskScore writes, even though recalc ran for each changed asset."""
+    from services.scoring import risk_engine
+    from services.scoring.risk_engine import (
+        recalculate_asset_risk_score as real_recalculate,
+    )
+
+    org, _, asset_a = _seed_org_with_asset(db, org_factory, "risk_bulk_fail_a")
+    asset_b = Asset(
+        organization_id=org.id,
+        name="risk_bulk_fail_b.example.com",
+        criticality="prod",
+    )
+    db.add(asset_b)
+    db.flush()
+    f1 = _add_finding(
+        db, org, asset_a, "bulk fail a", status="open", severity="critical"
+    )
+    f2 = _add_finding(
+        db, org, asset_b, "bulk fail b", status="open", severity="critical"
+    )
+    db.commit()
+    db.refresh(f1)
+    db.refresh(f2)
+    versions = {f1.id: f1.version, f2.id: f2.version}
+
+    for asset in (asset_a, asset_b):
+        assert real_recalculate(db, asset.id) > 0.0
+    db.commit()
+    db.expire_all()
+    baselines = {
+        asset.id: db.query(RiskScore)
+        .filter(RiskScore.asset_id == asset.id)
+        .one()
+        .score
+        for asset in (asset_a, asset_b)
+    }
+    assert all(score > 0.0 for score in baselines.values())
+
+    calls: list[int] = []
+
+    def recalculate_then_fail(db_session, asset_id, *a, **k):
+        real_recalculate(db_session, asset_id, *a, **k)
+        calls.append(asset_id)
+        if len(calls) == 2:
+            raise RuntimeError("bulk risk recalculation failed")
+
+    monkeypatch.setattr(
+        risk_engine, "recalculate_asset_risk_score", recalculate_then_fail
+    )
+
+    with pytest.raises(RuntimeError):
+        client.post(
+            "/api/v1/findings/bulk/status",
+            json={
+                "items": [
+                    {"id": f1.id, "version": versions[f1.id]},
+                    {"id": f2.id, "version": versions[f2.id]},
+                ],
+                "status": "resolved",
+            },
+            headers=auth_headers("p4b4_risk_bulk_fail_a"),
+        )
+
+    # Both assets were recalculated (each to zero) before the failure.
+    assert sorted(calls) == sorted([asset_a.id, asset_b.id])
+
+    db.expire_all()
+    for finding in (f1, f2):
+        refreshed = db.query(Finding).filter(Finding.id == finding.id).one()
+        assert refreshed.status == "open"
+        assert refreshed.version == versions[finding.id]
+        assert refreshed.resolved_at is None
+        assert (
+            db.query(FindingEvent)
+            .filter(
+                FindingEvent.finding_id == finding.id,
+                FindingEvent.event_type == "status_change",
+            )
+            .count()
+            == 0
+        )
+    for asset in (asset_a, asset_b):
+        stored = db.query(RiskScore).filter(RiskScore.asset_id == asset.id).one()
+        assert stored.score == baselines[asset.id]
+
+
+def test_patch_assignment_only_does_not_recalculate_risk(
+    client, db, org_factory, auth_headers, monkeypatch
+):
+    from services.scoring import risk_engine
+
+    org, user, asset = _seed_org_with_asset(db, org_factory, "risk_assign_only")
+    finding = _add_finding(
+        db, org, asset, "assign only", status="open", severity="critical"
+    )
+    db.commit()
+    db.refresh(finding)
+    original_version = finding.version
+
+    def must_not_recalculate(*a, **k):
+        raise AssertionError(
+            "assignment-only update must not recalculate risk"
+        )
+
+    monkeypatch.setattr(
+        risk_engine, "recalculate_asset_risk_score", must_not_recalculate
+    )
+
+    response = client.patch(
+        f"/api/v1/findings/{finding.id}",
+        json={"assigned_to": user.id},
+        headers={
+            **auth_headers("p4b4_risk_assign_only"),
+            "If-Match": str(original_version),
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    db.expire_all()
+    refreshed = db.query(Finding).filter(Finding.id == finding.id).one()
+    assert refreshed.assigned_to == user.id
+    assert refreshed.version == original_version + 1
+    assert refreshed.status == "open"
+
+
+def test_bulk_assignment_only_does_not_recalculate_risk(
+    client, db, org_factory, auth_headers, monkeypatch
+):
+    from services.scoring import risk_engine
+
+    org, user, asset = _seed_org_with_asset(db, org_factory, "risk_bulk_assign")
+    finding = _add_finding(
+        db, org, asset, "bulk assign", status="open", severity="critical"
+    )
+    db.commit()
+    db.refresh(finding)
+    original_version = finding.version
+
+    def must_not_recalculate(*a, **k):
+        raise AssertionError(
+            "bulk assignment must not recalculate risk"
+        )
+
+    monkeypatch.setattr(
+        risk_engine, "recalculate_asset_risk_score", must_not_recalculate
+    )
+
+    response = client.post(
+        "/api/v1/findings/bulk/assign",
+        json={
+            "items": [{"id": finding.id, "version": original_version}],
+            "assigned_to": user.id,
+        },
+        headers=auth_headers("p4b4_risk_bulk_assign"),
+    )
+    assert response.status_code == 200, response.text
+
+    db.expire_all()
+    refreshed = db.query(Finding).filter(Finding.id == finding.id).one()
+    assert refreshed.assigned_to == user.id
+    assert refreshed.version == original_version + 1
+    assert refreshed.status == "open"
+
+
+def test_noop_status_update_does_not_recalculate_risk(
+    client, db, org_factory, auth_headers, monkeypatch
+):
+    from services.scoring import risk_engine
+
+    org, _, asset = _seed_org_with_asset(db, org_factory, "risk_noop")
+    finding = _add_finding(
+        db, org, asset, "noop", status="open", severity="critical"
+    )
+    db.commit()
+    db.refresh(finding)
+    original_version = finding.version
+
+    def must_not_recalculate(*a, **k):
+        raise AssertionError("no-op status update must not recalculate risk")
+
+    monkeypatch.setattr(
+        risk_engine, "recalculate_asset_risk_score", must_not_recalculate
+    )
+
+    response = client.patch(
+        f"/api/v1/findings/{finding.id}",
+        json={"status": "open"},
+        headers={
+            **auth_headers("p4b4_risk_noop"),
+            "If-Match": str(original_version),
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    db.expire_all()
+    refreshed = db.query(Finding).filter(Finding.id == finding.id).one()
+    assert refreshed.status == "open"
+    assert refreshed.version == original_version
+    assert (
+        db.query(FindingEvent)
+        .filter(FindingEvent.finding_id == finding.id)
+        .count()
+        == 0
+    )
+
+
 def test_failed_status_mutation_does_not_update_risk(
     client, db, org_factory, auth_headers
 ):
