@@ -360,6 +360,39 @@ def test_pdf_executive_summary_no_findings_does_not_crash(
     assert bytes(result).startswith(b"%PDF")
 
 
+def test_pdf_executive_summary_assigns_severity_colors(
+    db, org_factory, monkeypatch
+):
+    """Every severity heading uses its own color and row text resets to body."""
+    from services.reporting import pdf_report
+
+    org, _, asset = _seed_org_with_asset(db, org_factory, "pdf_colors")
+    for severity in ["critical", "high", "medium", "low", "info"]:
+        _add_finding(
+            db, org, asset, f"{severity} item", status="open", severity=severity
+        )
+    db.commit()
+
+    recorder = _RecordingPDF()
+    monkeypatch.setattr(pdf_report, "PDFReport", lambda *a, **k: recorder)
+    pdf_report.generate_executive_summary(db, org.id)
+
+    rendered = dict(recorder.colored_texts)
+    expected = {
+        "critical": (220, 38, 38),
+        "high": (234, 88, 12),
+        "medium": (245, 158, 11),
+        "low": (16, 185, 129),
+        "info": (107, 114, 128),
+    }
+    for severity, color in expected.items():
+        heading = f"{severity.upper()} (1 findings)"
+        assert heading in rendered
+        assert rendered[heading] == color
+        # The finding row underneath resets to the default body color.
+        assert rendered[f"  - {severity} item ({asset.name})"] == (30, 30, 30)
+
+
 def test_pdf_detail_enforces_organization(db, org_factory):
     org, _, asset = _seed_org_with_asset(db, org_factory, "pdf_detail_a")
     other, _, _ = _seed_org_with_asset(db, org_factory, "pdf_detail_b")
