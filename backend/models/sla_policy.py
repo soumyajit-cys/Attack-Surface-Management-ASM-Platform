@@ -67,7 +67,7 @@ class SlaPolicy(Base):
         ),
     )
 
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
 
     organization_id = Column(
         Integer,
