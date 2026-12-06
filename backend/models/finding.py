@@ -33,6 +33,22 @@ class Finding(Base):
             "dedupe_key",
             name="uq_findings_org_asset_dedupe",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "sla_policy_id"],
+            ["sla_policies.organization_id", "sla_policies.id"],
+            name="fk_findings_sla_policy",
+            ondelete="NO ACTION",
+        ),
+        Index(
+            "ix_sla_findings_sweep",
+            "organization_id",
+            "due_date",
+            postgresql_where=text(
+                "due_date IS NOT NULL "
+                "AND sla_alerted_at IS NULL "
+                "AND status IN ('open','in_progress')"
+            ),
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -120,6 +136,28 @@ class Finding(Base):
     suppressed_until = Column(DateTime(timezone=True), nullable=True)
 
     sla_alerted_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Phase 4b.5 SLA linkage. All columns are nullable so existing findings
+    # keep NULL until an explicit evaluation/recalculation writes them.
+    sla_policy_id = Column(Integer, nullable=True)
+
+    sla_policy_version_id = Column(
+        Integer,
+        ForeignKey("sla_policy_versions.id", ondelete="NO ACTION"),
+        nullable=True,
+    )
+
+    sla_rule_id = Column(
+        Integer,
+        ForeignKey("sla_policy_rules.id", ondelete="NO ACTION"),
+        nullable=True,
+    )
+
+    sla_rule_key = Column(UUID(as_uuid=True), nullable=True)
+
+    sla_evaluated_at = Column(DateTime(timezone=True), nullable=True)
+
+    sla_evaluation = Column(JSONB, nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),
