@@ -8,6 +8,7 @@ from sqlalchemy import (
     String,
     Boolean,
     ForeignKey,
+    ForeignKeyConstraint,
     DateTime,
     Enum as SQLEnum,
 )
@@ -30,9 +31,26 @@ class Organization(Base):
 
     __tablename__ = "organizations"
 
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["id", "default_sla_policy_id"],
+            ["sla_policies.organization_id", "sla_policies.id"],
+            name="fk_org_default_sla_policy",
+            use_alter=True,
+            deferrable=True,
+            initially="DEFERRED",
+            ondelete="NO ACTION",
+        ),
+    )
+
     id = Column(Integer, primary_key=True)
 
     name = Column(String, unique=True, nullable=False)
+
+    # Default SLA policy for this tenant (Phase 4b.5). Nullable in Slice 1;
+    # the migration seeds it for existing orgs, new-org seeding is a later
+    # slice. The composite FK below binds it to this org's own policy.
+    default_sla_policy_id = Column(Integer, nullable=True)
 
     # When true, password-authenticated users without 2FA receive only a
     # restricted enrollment token (Phase 1.5.4). API keys stay exempt.

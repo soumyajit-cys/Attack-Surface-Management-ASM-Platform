@@ -24,6 +24,12 @@ from models.asset_technology import AssetTechnology
 from models.finding_event import FindingEvent
 from models.scan_module_run import ScanModuleRun
 from models.org_sla_config import OrgSlaConfig
+from models.sla_policy import (
+    SlaPolicy,
+    SlaPolicyVersion,
+    SlaPolicyRule,
+    SlaPolicyAssignment,
+)
 
 __all__ = [
     "Base",
@@ -60,4 +66,8 @@ __all__ = [
     "FindingEvent",
     "ScanModuleRun",
     "OrgSlaConfig",
+    "SlaPolicy",
+    "SlaPolicyVersion",
+    "SlaPolicyRule",
+    "SlaPolicyAssignment",
 ]

@@ -6,9 +6,14 @@ from sqlalchemy import (
     String,
     Text,
     ForeignKey,
+    ForeignKeyConstraint,
     DateTime,
+    Index,
     UniqueConstraint,
+    text,
 )
+
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from sqlalchemy.sql import func
 

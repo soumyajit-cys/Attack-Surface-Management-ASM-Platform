@@ -3,7 +3,8 @@ from sqlalchemy import (
     Integer,
     String,
     ForeignKey,
-    DateTime
+    DateTime,
+    UniqueConstraint,
 )
 
 from sqlalchemy.sql import func
@@ -16,6 +17,14 @@ from models.base import Base
 class Asset(Base):
 
     __tablename__ = "assets"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "id",
+            name="uq_assets_org_id",
+        ),
+    )
 
     id = Column(Integer, primary_key=True)
 
