@@ -222,7 +222,8 @@ All backend configuration lives in `backend/.env` for local dev and
 root `./.env` for compose (copy from `.env.example`, then `make setup`),
 which are also the surfaces the drift-test below enforces. Every variable
 must be present in `.env.example` — a test enforces that adding a new
-Settings field without documenting it fails `make check`.
+Settings field without documenting it fails `make check`......
+
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
