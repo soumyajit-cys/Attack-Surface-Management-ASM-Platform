@@ -39,7 +39,6 @@ from schemas.sla_policy import (
     SlaPolicyVersionResponse,
     SlaReorderRequest,
     SlaRuleInput,
-    SlaRuleResponse,
     SlaRulesPutRequest,
     SlaVersionCreate,
     SlaVersionUpdate,
@@ -162,6 +161,22 @@ def _get_org_version(
     return version
 
 
+def _get_rule(
+    db: Session, version: SlaPolicyVersion, rule_id: int
+) -> SlaPolicyRule:
+    rule = (
+        db.query(SlaPolicyRule)
+        .filter(
+            SlaPolicyRule.id == rule_id,
+            SlaPolicyRule.policy_version_id == version.id,
+        )
+        .first()
+    )
+    if rule is None:
+        raise NotFoundError("SLA rule not found", code="sla_rule_not_found")
+    return rule
+
+
 def _rules_for_version(
     db: Session, version: SlaPolicyVersion
 ) -> list[SlaPolicyRule]:
@@ -178,6 +193,29 @@ def _validated_conditions(raw: dict[str, Any]) -> dict[str, Any]:
         return validate_conditions(raw)
     except ConditionValidationError as exc:
         raise ValidationError(str(exc), code="sla_invalid_condition") from exc
+
+
+def _validate_rule_inputs(
+    rules: list[SlaRuleInput],
+) -> list[tuple[SlaRuleInput, UUID, dict[str, Any]]]:
+    validated: list[tuple[SlaRuleInput, UUID, dict[str, Any]]] = []
+    priorities: set[int] = set()
+    keys: set[UUID] = set()
+    for rule in rules:
+        conditions = _validated_conditions(rule.conditions)
+        if rule.priority in priorities:
+            raise ConflictError(
+                "Duplicate rule priority", code="sla_priority_duplicate"
+            )
+        priorities.add(rule.priority)
+        key = rule.rule_key if rule.rule_key is not None else uuid4()
+        if key in keys:
+            raise ConflictError(
+                "Duplicate rule key", code="sla_rule_key_conflict"
+            )
+        keys.add(key)
+        validated.append((rule, key, conditions))
+    return validated
 
 
 def _require_if_match(version: SlaPolicyVersion, if_match: str | None) -> None:
@@ -225,9 +263,7 @@ def _map_integrity_error(exc: IntegrityError) -> AppError:
             "Policy name must not be blank", code="sla_invalid_policy_name"
         )
     if constraint and constraint.startswith("ck_sla_rules_"):
-        return ValidationError(
-            "Invalid SLA rule value", code="sla_invalid_rule"
-        )
+        return ValidationError("Invalid SLA rule value", code="sla_invalid_rule")
     if constraint == "fk_sla_policies_active_version":
         return ConflictError(
             "Active version must be a published version of the same policy",
@@ -297,9 +333,7 @@ def _version_payload(version: SlaPolicyVersion) -> dict[str, Any]:
     }
 
 
-def _version_detail(
-    db: Session, version: SlaPolicyVersion
-) -> dict[str, Any]:
+def _version_detail(db: Session, version: SlaPolicyVersion) -> dict[str, Any]:
     data = _version_payload(version)
     data["rules"] = [_rule_payload(rule) for rule in _rules_for_version(db, version)]
     return data
@@ -345,6 +379,22 @@ def _assert_not_archived(policy: SlaPolicy) -> None:
         )
 
 
+def _load_draft_for_write(
+    db: Session,
+    principal: Principal,
+    policy_id: int,
+    version_id: int,
+    if_match: str | None,
+) -> tuple[SlaPolicy, SlaPolicyVersion]:
+    """Lock policy then version, enforce draft state and ``If-Match``."""
+    policy = _get_policy(db, principal, policy_id, for_update=True)
+    _assert_not_archived(policy)
+    version = _get_version(db, policy, version_id, for_update=True)
+    _assert_draft(version)
+    _require_if_match(version, if_match)
+    return policy, version
+
+
 def _name_conflict(
     db: Session, principal: Principal, name: str, *, exclude_id: int | None = None
 ) -> None:
@@ -360,6 +410,40 @@ def _name_conflict(
             "An SLA policy with this name already exists",
             code="sla_policy_name_conflict",
         )
+
+
+def _replace_rules(
+    db: Session,
+    version: SlaPolicyVersion,
+    validated: list[tuple[SlaRuleInput, UUID, dict[str, Any]]],
+) -> None:
+    existing = _rules_for_version(db, version)
+    existing_by_key = {rule.rule_key: rule for rule in existing}
+    keep_keys: set[UUID] = set()
+
+    for rule_in, key, conditions in validated:
+        keep_keys.add(key)
+        if key in existing_by_key:
+            rule = existing_by_key[key]
+            rule.priority = rule_in.priority
+            rule.is_enabled = rule_in.is_enabled
+            rule.duration_days = rule_in.duration_days
+            rule.conditions = conditions
+        else:
+            db.add(
+                SlaPolicyRule(
+                    policy_version_id=version.id,
+                    rule_key=key,
+                    priority=rule_in.priority,
+                    is_enabled=rule_in.is_enabled,
+                    duration_days=rule_in.duration_days,
+                    conditions=conditions,
+                )
+            )
+
+    for rule in existing:
+        if rule.rule_key not in keep_keys:
+            db.delete(rule)
 
 
 # ── policy CRUD ─────────────────────────────────────────────────────────────
@@ -702,14 +786,9 @@ async def update_sla_policy_version(
     principal: Principal = Depends(_WRITE_DEP),
     _stepup: None = Depends(_STEPUP_DEP),
 ):
-    _get_policy(db, principal, policy_id, for_update=True)
-    version = _get_version(db, principal_policy(policy_id), version_id)
-    # Re-fetch with the lock after the policy lock.
-    version = _get_version(
-        db, _get_policy(db, principal, policy_id), version_id, for_update=True
+    _policy, version = _load_draft_for_write(
+        db, principal, policy_id, version_id, if_match
     )
-    _assert_draft(version)
-    _require_if_match(version, if_match)
 
     with _db_write(db):
         version.notes = data.notes
@@ -732,6 +811,311 @@ async def update_sla_policy_version(
     return _version_detail(db, version)
 
 
-def principal_policy(policy_id: int) -> SlaPolicy:  # pragma: no cover - helper guard
-    """Placeholder replaced below; kept out of the request path."""
-    raise RuntimeError(policy_id)
+# ── rules ───────────────────────────────────────────────────────────────────
+
+
+@router.put(
+    "/{policy_id}/versions/{version_id}/rules",
+    response_model=SlaPolicyVersionDetailResponse,
+)
+async def put_sla_policy_rules(
+    policy_id: int,
+    version_id: int,
+    data: SlaRulesPutRequest,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    _policy, version = _load_draft_for_write(
+        db, principal, policy_id, version_id, if_match
+    )
+    validated = _validate_rule_inputs(data.rules)
+
+    with _db_write(db):
+        db.execute(text("SET CONSTRAINTS uq_sla_rules_priority DEFERRED"))
+        _replace_rules(db, version, validated)
+        version.edit_version += 1
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.rules_updated",
+            details={
+                "policy_id": policy_id,
+                "version_id": version.id,
+                "rule_count": len(validated),
+            },
+            request=request,
+        )
+
+    db.refresh(version)
+    _set_etag(response, version.edit_version)
+    return _version_detail(db, version)
+
+
+@router.delete(
+    "/{policy_id}/versions/{version_id}/rules/{rule_id}",
+    response_model=SlaPolicyVersionDetailResponse,
+)
+async def delete_sla_policy_rule(
+    policy_id: int,
+    version_id: int,
+    rule_id: int,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    _policy, version = _load_draft_for_write(
+        db, principal, policy_id, version_id, if_match
+    )
+    rule = _get_rule(db, version, rule_id)
+
+    with _db_write(db):
+        db.delete(rule)
+        version.edit_version += 1
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.rule_deleted",
+            details={
+                "policy_id": policy_id,
+                "version_id": version.id,
+                "rule_id": rule_id,
+            },
+            request=request,
+        )
+
+    db.refresh(version)
+    _set_etag(response, version.edit_version)
+    return _version_detail(db, version)
+
+
+@router.put(
+    "/{policy_id}/versions/{version_id}/rules:reorder",
+    response_model=SlaPolicyVersionDetailResponse,
+)
+async def reorder_sla_policy_rules(
+    policy_id: int,
+    version_id: int,
+    data: SlaReorderRequest,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    _policy, version = _load_draft_for_write(
+        db, principal, policy_id, version_id, if_match
+    )
+    rules = _rules_for_version(db, version)
+    by_id = {rule.id: rule for rule in rules}
+    ordered_ids = data.ordered_rule_ids
+
+    if len(ordered_ids) != len(set(ordered_ids)):
+        raise ValidationError(
+            "ordered_rule_ids must not contain duplicates",
+            code="sla_invalid_reorder",
+        )
+    if set(ordered_ids) != set(by_id):
+        raise ValidationError(
+            "ordered_rule_ids must be an exact permutation of the draft's rules",
+            code="sla_invalid_reorder",
+        )
+
+    with _db_write(db):
+        db.execute(text("SET CONSTRAINTS uq_sla_rules_priority DEFERRED"))
+        for index, rule_id in enumerate(ordered_ids):
+            by_id[rule_id].priority = (index + 1) * 10
+        version.edit_version += 1
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.rules_reordered",
+            details={
+                "policy_id": policy_id,
+                "version_id": version.id,
+                "rule_count": len(ordered_ids),
+            },
+            request=request,
+        )
+
+    db.refresh(version)
+    _set_etag(response, version.edit_version)
+    return _version_detail(db, version)
+
+
+@router.post(
+    "/{policy_id}/versions/{version_id}/publish",
+    response_model=SlaPolicyVersionDetailResponse,
+)
+async def publish_sla_policy_version(
+    policy_id: int,
+    version_id: int,
+    request: Request,
+    response: Response,
+    if_match: str | None = Header(None, alias="If-Match"),
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    _policy, version = _load_draft_for_write(
+        db, principal, policy_id, version_id, if_match
+    )
+    rules = _rules_for_version(db, version)
+    enabled = [rule for rule in rules if rule.is_enabled]
+    if not enabled:
+        raise ValidationError(
+            "A version needs at least one enabled rule before publishing",
+            code="sla_no_rules",
+        )
+
+    seen_priorities: set[int] = set()
+    for rule in rules:
+        _validated_conditions(rule.conditions)
+        if rule.priority in seen_priorities:
+            raise ConflictError(
+                "Duplicate rule priority", code="sla_priority_duplicate"
+            )
+        seen_priorities.add(rule.priority)
+        if rule.priority < 0 or not (1 <= rule.duration_days <= 3650):
+            raise ValidationError("Invalid SLA rule value", code="sla_invalid_rule")
+
+    with _db_write(db):
+        version.status = _PUBLISHED
+        version.published_at = _now()
+        version.edit_version += 1
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.version_published",
+            details={
+                "policy_id": policy_id,
+                "version_id": version.id,
+                "version_number": version.version_number,
+                "rule_count": len(enabled),
+            },
+            request=request,
+        )
+
+    db.refresh(version)
+    _set_etag(response, version.edit_version)
+    return _version_detail(db, version)
+
+
+# ── activation ──────────────────────────────────────────────────────────────
+
+
+@router.post("/{policy_id}/activate", response_model=SlaPolicyResponse)
+async def activate_sla_policy_version(
+    policy_id: int,
+    data: SlaActivateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    policy = _get_policy(db, principal, policy_id, for_update=True)
+    _assert_not_archived(policy)
+    version = _get_org_version(
+        db, principal, data.version_id, for_update=True
+    )
+    if version.policy_id != policy.id:
+        raise ConflictError(
+            "Version belongs to a different policy", code="sla_wrong_policy"
+        )
+    if version.status != _PUBLISHED:
+        raise ConflictError(
+            "Only published versions can be activated", code="sla_not_published"
+        )
+
+    previous_id = policy.active_version_id
+    rollback = False
+    if previous_id is not None and previous_id != version.id:
+        previous = db.get(SlaPolicyVersion, previous_id)
+        if (
+            previous is not None
+            and version.version_number < previous.version_number
+        ):
+            rollback = True
+
+    with _db_write(db):
+        policy.active_version_id = version.id
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.activated",
+            details={
+                "policy_id": policy.id,
+                "version_id": version.id,
+                "previous_version_id": previous_id,
+                "rollback": rollback,
+            },
+            request=request,
+        )
+
+    db.refresh(policy)
+    return _policy_payload(policy)
+
+
+@router.post("/{policy_id}/deactivate", response_model=SlaPolicyResponse)
+async def deactivate_sla_policy(
+    policy_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    policy = _get_policy(db, principal, policy_id, for_update=True)
+    _assert_not_archived(policy)
+
+    org = db.get(Organization, principal.organization_id)
+    if org is not None and org.default_sla_policy_id == policy.id:
+        raise ConflictError(
+            "The organization default SLA policy cannot be deactivated",
+            code="sla_policy_is_default",
+        )
+    assigned = (
+        db.query(SlaPolicyAssignment.id)
+        .filter(
+            SlaPolicyAssignment.organization_id == principal.organization_id,
+            SlaPolicyAssignment.policy_id == policy.id,
+        )
+        .first()
+    )
+    if assigned is not None:
+        raise ConflictError(
+            "SLA policy is assigned to assets", code="sla_policy_in_use"
+        )
+    if policy.active_version_id is None:
+        raise ConflictError(
+            "SLA policy has no active version", code="sla_policy_not_active"
+        )
+
+    previous_id = policy.active_version_id
+    with _db_write(db):
+        policy.active_version_id = None
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.deactivated",
+            details={
+                "policy_id": policy.id,
+                "previous_version_id": previous_id,
+            },
+            request=request,
+        )
+
+    db.refresh(policy)
+    return _policy_payload(policy)

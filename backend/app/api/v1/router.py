@@ -15,6 +15,7 @@ from app.api.v1 import (
     reports,
     scan_policies,
     scans,
+    sla_policies,
 )
 
 api_v1_router = APIRouter()
@@ -28,5 +29,6 @@ api_v1_router.include_router(organizations.router, prefix="/v1")
 api_v1_router.include_router(alerting.router, prefix="/v1")
 api_v1_router.include_router(reports.router, prefix="/v1")
 api_v1_router.include_router(scan_policies.router, prefix="/v1")
+api_v1_router.include_router(sla_policies.router, prefix="/v1")
 api_v1_router.include_router(audit_logs.router, prefix="/v1")
 api_v1_router.include_router(enrichment.router, prefix="/v1")
