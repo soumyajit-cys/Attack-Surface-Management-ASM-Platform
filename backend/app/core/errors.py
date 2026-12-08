@@ -78,6 +78,13 @@ class ConflictError(AppError):
     code = "conflict"
 
 
+class PreconditionRequiredError(AppError):
+    """Missing or malformed ``If-Match`` on an optimistic-locking write."""
+
+    status_code = status.HTTP_428_PRECONDITION_REQUIRED
+    code = "precondition_required"
+
+
 class TenantScopeError(AppError):
     """Raised when a query would run without tenant context."""
 
