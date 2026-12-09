@@ -95,7 +95,7 @@ def _if_match(value: int | str | None) -> dict[str, str]:
 
 
 def _put_rules(
-    client, headers, policy_id: int, version_id: int, rules, if_match:
+    client, headers, policy_id: int, version_id: int, rules, if_match
 ):
     return client.put(
         f"{BASE}/{policy_id}/versions/{version_id}/rules",
@@ -131,12 +131,16 @@ DROP FUNCTION IF EXISTS sla_versions_immutable();
 
 @pytest.fixture()
 def sla_triggers(db):
-    db.connection().exec_driver_sql(_load_trigger_sql())
+    db.connection().exec_driver_sql(
+        _load_trigger_sql(), execution_options={"no_parameters": True}
+    )
     db.commit()
     try:
         yield
     finally:
-        db.connection().exec_driver_sql(DROP_TRIGGERS_SQL)
+        db.connection().exec_driver_sql(
+            DROP_TRIGGERS_SQL, execution_options={"no_parameters": True}
+        )
         db.commit()
 
 

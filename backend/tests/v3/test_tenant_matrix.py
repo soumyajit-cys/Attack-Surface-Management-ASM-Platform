@@ -57,6 +57,25 @@ COVERED_ELSEWHERE = {
     ("GET", "/api/v1/enrichment/providers"),
     ("PUT", "/api/v1/enrichment/providers/{name}"),
     ("DELETE", "/api/v1/enrichment/providers/{name}"),
+    # Phase 4b.5 Slice 2 SLA policy routes are all org-scoped and cross-org
+    # rejected with an identical 404; covered end-to-end (every route, both
+    # policy and version ids, plus foreign rule ids) in
+    # test_sla_policies_api.py::test_tenant_isolation_for_all_sla_routes.
+    ("GET", "/api/v1/organizations/sla-policies"),
+    ("POST", "/api/v1/organizations/sla-policies"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}"),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/archive"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/deactivate"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/activate"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}"),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}"),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules"),
+    ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"),
 }
 COVERED_ID_ROUTES = {
     ("GET", "/api/v1/scans/{scan_id}"),

@@ -64,6 +64,21 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/organizations/invitations/{invitation_id}/revoke` | `POST` | Revoke Invitation | jwt or X-API-Key |
 | `/api/v1/organizations/invitations/{token}/accept` | `POST` | Accept Invitation | jwt or X-API-Key |
 | `/api/v1/organizations/me` | `GET` | Get My Organization | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies` | `GET` | List Sla Policies | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies` | `POST` | Create Sla Policy | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}` | `GET` | Get Sla Policy | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}` | `PATCH` | Update Sla Policy | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/activate` | `POST` | Activate Sla Policy Version | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/archive` | `POST` | Archive Sla Policy | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/deactivate` | `POST` | Deactivate Sla Policy | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions` | `GET` | List Sla Policy Versions | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions` | `POST` | Create Sla Policy Version | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}` | `GET` | Get Sla Policy Version | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}` | `PATCH` | Update Sla Policy Version | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish` | `POST` | Publish Sla Policy Version | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules` | `PUT` | Put Sla Policy Rules | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}` | `DELETE` | Delete Sla Policy Rule | jwt or X-API-Key |
+| `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder` | `PUT` | Reorder Sla Policy Rules | jwt or X-API-Key |
 | `/api/v1/reports/export/all/csv` | `POST` | Export All Csv Endpoint | jwt or X-API-Key |
 | `/api/v1/reports/export/assets/csv` | `POST` | Export Assets Csv Endpoint | jwt or X-API-Key |
 | `/api/v1/reports/export/domains/csv` | `POST` | Export Domains Csv Endpoint | jwt or X-API-Key |

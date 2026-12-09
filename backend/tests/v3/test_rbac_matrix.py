@@ -148,6 +148,22 @@ EXPECTED = {
     ("GET", "/api/v1/enrichment/providers"): frozenset({Permission.ENRICHMENT_MANAGE}),
     ("PUT", "/api/v1/enrichment/providers/{name}"): frozenset({Permission.ENRICHMENT_MANAGE}),
     ("DELETE", "/api/v1/enrichment/providers/{name}"): frozenset({Permission.ENRICHMENT_MANAGE}),
+    # Phase 4b.5 Slice 2 SLA policies: reads use FINDING_READ, writes ORG_MANAGE.
+    ("GET", "/api/v1/organizations/sla-policies"): frozenset({Permission.FINDING_READ}),
+    ("POST", "/api/v1/organizations/sla-policies"): frozenset({Permission.ORG_MANAGE}),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}"): frozenset({Permission.FINDING_READ}),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}"): frozenset({Permission.ORG_MANAGE}),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/archive"): frozenset({Permission.ORG_MANAGE}),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/deactivate"): frozenset({Permission.ORG_MANAGE}),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/activate"): frozenset({Permission.ORG_MANAGE}),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions"): frozenset({Permission.FINDING_READ}),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions"): frozenset({Permission.ORG_MANAGE}),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}"): frozenset({Permission.FINDING_READ}),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}"): frozenset({Permission.ORG_MANAGE}),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules"): frozenset({Permission.ORG_MANAGE}),
+    ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"): frozenset({Permission.ORG_MANAGE}),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"): frozenset({Permission.ORG_MANAGE}),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"): frozenset({Permission.ORG_MANAGE}),
 }
 
 
@@ -173,6 +189,18 @@ EXPECTED_STEPUP = {
     ("POST", "/api/v1/organizations/invitations"),
     ("POST", "/api/v1/organizations/invitations/{invitation_id}/revoke"),
     ("POST", "/api/v1/organizations/api-keys"),
+    # Phase 4b.5 Slice 2: every SLA policy write requires step-up.
+    ("POST", "/api/v1/organizations/sla-policies"),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/archive"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/deactivate"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/activate"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions"),
+    ("PATCH", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}"),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules"),
+    ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"),
+    ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"),
+    ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"),
 }
 
 
@@ -261,7 +289,15 @@ def _public_dns(monkeypatch, ip="93.184.216.34"):
 def rbac(client, db, monkeypatch, org_factory):
     """One org with viewer/analyst/admin users plus minimal rows."""
     _public_dns(monkeypatch)
-    from models import AlertIntegration, Asset, Finding, ScanHistory, ScanPolicy
+    from models import (
+        AlertIntegration,
+        Asset,
+        Finding,
+        ScanHistory,
+        ScanPolicy,
+        SlaPolicy,
+        SlaPolicyVersion,
+    )
 
     org, _admin = org_factory("RBAC Org", "rbacadmin", "rbacadmin@example.com")
     db.expire_all()
@@ -324,11 +360,21 @@ def rbac(client, db, monkeypatch, org_factory):
     hook.channel = AlertChannel.SLACK
     hook.min_severity = AlertSeverity.LOW
     db.add(hook)
+
+    sla_policy = SlaPolicy(organization_id=org.id, name="RBAC SLA policy")
+    db.add(sla_policy)
+    db.flush()
+    sla_version = SlaPolicyVersion(
+        policy_id=sla_policy.id, version_number=1, status="draft",
+        edit_version=1)
+    db.add(sla_version)
     db.commit()
     return {"headers": headers, "org_id": org.id,
             "ids": {"asset": asset.id, "finding": finding.id,
                     "scan": scan.id, "policy": policy.id,
-                    "integration": hook.id}}
+                    "integration": hook.id,
+                    "sla_policy": sla_policy.id,
+                    "sla_version": sla_version.id}}
 
 
 READ_CASES = [
@@ -344,6 +390,7 @@ READ_CASES = [
     ("GET", "/api/v1/organizations/api-keys", None),
     ("GET", "/api/v1/alerting/integrations", None),
     ("GET", "/api/v1/scan-policies", None),
+    ("GET", "/api/v1/organizations/sla-policies", None),
     ("GET", "/api/v1/audit-logs", None),
     ("GET", "/api/v1/scans/{scan_id}", "scan"),
     ("GET", "/api/v1/scans/{scan_id}/events", "scan"),
@@ -352,6 +399,9 @@ READ_CASES = [
     ("GET", "/api/v1/findings/{finding_id}/timeline", "finding"),
     ("GET", "/api/v1/assets/{asset_id}", "asset"),
     ("GET", "/api/v1/scan-policies/{policy_id}", "policy"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}", "sla_policy"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions", "sla_policy"),
+    ("GET", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}", "sla_version"),
     ("GET", "/api/v1/alerting/integrations/{integration_id}", "integration"),
     ("GET", "/api/v1/assets/{asset_id}/graph", "asset"),
 ]
@@ -366,7 +416,11 @@ def test_role_matrix_reads(client, rbac, method, template, key):
         url = url.replace("{scan_id}", str(rbac["ids"]["scan"]))
         url = url.replace("{finding_id}", str(rbac["ids"]["finding"]))
         url = url.replace("{asset_id}", str(rbac["ids"]["asset"]))
-        url = url.replace("{policy_id}", str(rbac["ids"]["policy"]))
+        if "/sla-policies/" in url:
+            url = url.replace("{policy_id}", str(rbac["ids"]["sla_policy"]))
+            url = url.replace("{version_id}", str(rbac["ids"]["sla_version"]))
+        else:
+            url = url.replace("{policy_id}", str(rbac["ids"]["policy"]))
         url = url.replace("{integration_id}", str(rbac["ids"]["integration"]))
     for role in ("viewer", "analyst", "admin"):
         response = client.request(method, url, headers=rbac["headers"][role])
