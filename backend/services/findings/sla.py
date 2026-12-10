@@ -19,6 +19,7 @@ policies or assignments are never read.
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -384,7 +385,7 @@ def _log_policy_skipped(policy_id: int, reason: str) -> None:
 def _pin_rule(rule: SlaPolicyRule) -> PinnedRule | None:
     """Re-validate stored conditions; a malformed rule is logged and dropped."""
     try:
-        conditions = validate_conditions(rule.conditions)
+        conditions = validate_conditions(copy.deepcopy(rule.conditions))
     except Exception as exc:  # noqa: BLE001 - malformed data must never crash
         logger.warning(
             "sla_rule_invalid rule_id=%s version_id=%s error=%s",
