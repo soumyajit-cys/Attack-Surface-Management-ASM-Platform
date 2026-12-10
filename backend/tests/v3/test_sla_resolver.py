@@ -534,6 +534,8 @@ def test_bulk_resolution_query_count_is_independent_of_asset_count(
     for asset in assets:
         _assign(db, org.id, asset.id, policy.id)
 
+    org_id = org.id
+    asset_ids = [asset.id for asset in assets]
     engine = db.get_bind()
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -548,8 +550,8 @@ def test_bulk_resolution_query_count_is_independent_of_asset_count(
         try:
             resolve_for_assets(
                 session,
-                org.id,
-                [asset.id for asset in assets[:asset_count]],
+                org_id,
+                asset_ids[:asset_count],
             )
         finally:
             event.remove(engine, "before_cursor_execute", record)
