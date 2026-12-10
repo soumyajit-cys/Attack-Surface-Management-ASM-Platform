@@ -35,6 +35,19 @@ SLA_CATEGORIES = frozenset(
     }
 )
 
+# Built-in fallback when an organization has no usable default policy.
+# Mirrors the Slice 1 seeded "Default" policy exactly: priorities 10/20/30/40
+# and durations 7/14/30/90 for critical/high/medium/low, with no ``info`` rule.
+FALLBACK_SLA_RULES: tuple[tuple[str, int, int], ...] = (
+    ("critical", 10, 7),
+    ("high", 20, 14),
+    ("medium", 30, 30),
+    ("low", 40, 90),
+)
+FALLBACK_SLA_DURATION_DAYS: dict[str, int] = {
+    severity: days for severity, _priority, days in FALLBACK_SLA_RULES
+}
+
 ALLOWED_CONDITION_FIELDS = frozenset({"severity", "category"})
 ALLOWED_CONDITION_OPERATORS = frozenset({"eq", "in"})
 RESERVED_CONDITION_FIELDS = frozenset(
