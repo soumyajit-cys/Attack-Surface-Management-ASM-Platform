@@ -1800,6 +1800,72 @@
         "title": "SlaActivateRequest",
         "type": "object"
       },
+      "SlaAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "Replace an asset's SLA policy assignment.",
+        "properties": {
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "policy_id"
+        ],
+        "title": "SlaAssignmentRequest",
+        "type": "object"
+      },
+      "SlaAssignmentResponse": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "integer"
+          },
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "policy_id"
+        ],
+        "title": "SlaAssignmentResponse",
+        "type": "object"
+      },
+      "SlaDefaultPolicyRequest": {
+        "additionalProperties": false,
+        "description": "Set the organization's default SLA policy.",
+        "properties": {
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "policy_id"
+        ],
+        "title": "SlaDefaultPolicyRequest",
+        "type": "object"
+      },
+      "SlaDefaultPolicyResponse": {
+        "properties": {
+          "default_sla_policy_id": {
+            "title": "Default Sla Policy Id",
+            "type": "integer"
+          },
+          "organization_id": {
+            "title": "Organization Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "organization_id",
+          "default_sla_policy_id"
+        ],
+        "title": "SlaDefaultPolicyResponse",
+        "type": "object"
+      },
       "SlaPolicyCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3169,6 +3235,93 @@
         "summary": "Get Asset Graph",
         "tags": [
           "assets"
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/sla-policy": {
+      "delete": {
+        "description": "Remove an asset's SLA override; idempotent 204.\n\nReturns 404 for an asset outside the caller's organization. A missing\nassignment is a successful no-op so callers can retry safely.",
+        "operationId": "unassign_asset_sla_policy_api_v1_assets__asset_id__sla_policy_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unassign Asset Sla Policy",
+        "tags": [
+          "sla-policies"
+        ]
+      },
+      "put": {
+        "description": "Assign (or replace) an asset's SLA policy.\n\nLocks the asset row, then the policy row, then re-checks eligibility so an\nassignment can never land on a policy that is archived or deactivated\nconcurrently. Re-assigning the same policy is a 200 no-op.",
+        "operationId": "assign_asset_sla_policy_api_v1_assets__asset_id__sla_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaAssignmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaAssignmentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assign Asset Sla Policy",
+        "tags": [
+          "sla-policies"
         ]
       }
     },
@@ -4973,6 +5126,48 @@
         "summary": "Get My Organization",
         "tags": [
           "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/sla-default-policy": {
+      "put": {
+        "description": "Atomically point the organization at a usable, org-owned policy.\n\nLocks the organization row first and the policy row second (fixed order),\nthen re-checks eligibility. Re-setting the current default is a 200 no-op.\nApplies to findings evaluated afterwards only; no finding row is touched.",
+        "operationId": "set_default_sla_policy_api_v1_organizations_sla_default_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaDefaultPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaDefaultPolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Default Sla Policy",
+        "tags": [
+          "sla-policies"
         ]
       }
     },

@@ -24,6 +24,8 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/assets/{asset_id}` | `GET` | Get Asset | jwt or X-API-Key |
 | `/api/v1/assets/{asset_id}/enrich` | `POST` | Enrich Asset | jwt or X-API-Key |
 | `/api/v1/assets/{asset_id}/graph` | `GET` | Get Asset Graph | jwt or X-API-Key |
+| `/api/v1/assets/{asset_id}/sla-policy` | `DELETE` | Unassign Asset Sla Policy | jwt or X-API-Key |
+| `/api/v1/assets/{asset_id}/sla-policy` | `PUT` | Assign Asset Sla Policy | jwt or X-API-Key |
 | `/api/v1/audit-logs` | `GET` | List Audit Logs | jwt or X-API-Key |
 | `/api/v1/auth/2fa/confirm` | `POST` | Confirm 2Fa | jwt or X-API-Key |
 | `/api/v1/auth/2fa/disable` | `POST` | Disable 2Fa | jwt or X-API-Key |
@@ -64,6 +66,7 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/organizations/invitations/{invitation_id}/revoke` | `POST` | Revoke Invitation | jwt or X-API-Key |
 | `/api/v1/organizations/invitations/{token}/accept` | `POST` | Accept Invitation | jwt or X-API-Key |
 | `/api/v1/organizations/me` | `GET` | Get My Organization | jwt or X-API-Key |
+| `/api/v1/organizations/sla-default-policy` | `PUT` | Set Default Sla Policy | jwt or X-API-Key |
 | `/api/v1/organizations/sla-policies` | `GET` | List Sla Policies | jwt or X-API-Key |
 | `/api/v1/organizations/sla-policies` | `POST` | Create Sla Policy | jwt or X-API-Key |
 | `/api/v1/organizations/sla-policies/{policy_id}` | `GET` | Get Sla Policy | jwt or X-API-Key |

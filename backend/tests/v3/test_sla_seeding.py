@@ -60,6 +60,24 @@ def _load_seed_sql() -> str:
     return module.SEED_SQL
 
 
+def _load_trigger_sql() -> str:
+    spec = importlib.util.spec_from_file_location(
+        "phase4b5_sla_migration_triggers_for_seed_tests", MIGRATION_PATH
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.TRIGGER_SQL
+
+
+_DROP_TRIGGER_SQL = """
+DROP TRIGGER IF EXISTS trg_sla_rules_immutable ON sla_policy_rules;
+DROP TRIGGER IF EXISTS trg_sla_versions_immutable ON sla_policy_versions;
+DROP FUNCTION IF EXISTS sla_rules_immutable();
+DROP FUNCTION IF EXISTS sla_versions_immutable();
+"""
+
+
 def _assert_seeded_shape(db, org_id: int) -> SlaPolicy:
     org = db.get(Organization, org_id)
     db.refresh(org)
@@ -174,8 +192,38 @@ def test_org_factory_is_not_seeded(db, org_factory):
     assert org.default_sla_policy_id is None
 
 
-# ── failure rolls back the org insert ───────────────────────────────────────
+def test_seed_works_with_slice1_immutability_triggers(db, org_factory):
+    """Seeding order is safe when the real Slice 1 triggers are installed."""
+    from sqlalchemy.exc import DBAPIError
 
+    db.connection().exec_driver_sql(
+        _load_trigger_sql(), execution_options={"no_parameters": True}
+    )
+    db.commit()
+    try:
+        org, _ = org_factory(
+            "Seed Trigger Org", "seedtrig", "seedtrig@example.com"
+        )
+        db.flush()
+        policy = seed_default_sla_policy(db, org.id)
+        db.commit()
+
+        _assert_seeded_shape(db, org.id)
+
+        # The published version is frozen: the trigger rejects late writes.
+        version = db.get(SlaPolicyVersion, policy.active_version_id)
+        version.notes = "late mutation"
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    finally:
+        db.connection().exec_driver_sql(
+            _DROP_TRIGGER_SQL, execution_options={"no_parameters": True}
+        )
+        db.commit()
+
+
+# ── failure rolls back the org insert ───────────────────────────────────────
 
 def test_registration_rolls_back_when_seeding_fails(
     client, db, monkeypatch
