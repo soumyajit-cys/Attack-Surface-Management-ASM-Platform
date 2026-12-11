@@ -326,6 +326,7 @@ def test_assign_replace_noop_unassign(client, admin, db):
                 ["sla_policy.assigned", "sla_policy.unassigned"]
             ),
         )
+        .order_by(AuditLog.id.asc())
         .all()
     )
     # first assign, replace, unassign; no-op and repeat delete write nothing.

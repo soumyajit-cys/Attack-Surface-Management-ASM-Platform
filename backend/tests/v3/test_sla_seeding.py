@@ -129,6 +129,7 @@ def test_registration_seeds_default_policy(client, db):
 def test_create_organization_seeds_default_policy(client, db, org_factory):
     org_factory("Seed Caller Org", "seedcaller", "seedcaller@example.com")
     headers = _login(client, "seedcaller")
+    db.commit()
     response = client.post(
         "/api/v1/organizations",
         json={"name": "Seed Second Org"},
@@ -216,6 +217,7 @@ def test_create_organization_rolls_back_when_seeding_fails(
 
     org_factory("Seed Rollback Caller", "seedrb", "seedrb@example.com")
     headers = _login(client, "seedrb")
+    db.commit()
 
     def boom(*_args, **_kwargs):
         raise RuntimeError("seed failed")
@@ -253,6 +255,7 @@ def test_seeded_policy_matches_fallback_and_migration_seed(db, org_factory):
     migration_org, _ = org_factory(
         "Seed Migration Org", "seedmig", "seedmig@example.com"
     )
+    db.flush()
     db.connection().exec_driver_sql(
         _load_seed_sql(), execution_options={"no_parameters": True}
     )
