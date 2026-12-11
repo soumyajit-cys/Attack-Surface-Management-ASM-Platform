@@ -68,6 +68,32 @@ class SlaActivateRequest(BaseModel):
     version_id: int
 
 
+class SlaDefaultPolicyRequest(BaseModel):
+    """Set the organization's default SLA policy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    policy_id: int
+
+
+class SlaDefaultPolicyResponse(BaseModel):
+    organization_id: int
+    default_sla_policy_id: int
+
+
+class SlaAssignmentRequest(BaseModel):
+    """Replace an asset's SLA policy assignment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    policy_id: int
+
+
+class SlaAssignmentResponse(BaseModel):
+    asset_id: int
+    policy_id: int
+
+
 class SlaRuleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

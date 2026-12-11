@@ -29,6 +29,7 @@ from app.api.deps import (
 )
 from app.db.session import get_db
 from auth.roles import ROLE_ADMIN
+from services.findings.sla_seed import seed_default_sla_policy
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -69,6 +70,14 @@ async def create_organization(
     org = Organization(name=data.name)
     db.add(org)
     db.flush()
+
+    try:
+        seed_default_sla_policy(db, org.id)
+    except Exception:
+        # A new org without its seeded default would silently fall back to
+        # constants; fail the whole creation instead.
+        db.rollback()
+        raise
 
     user = principal.user
     user.organization_id = org.id

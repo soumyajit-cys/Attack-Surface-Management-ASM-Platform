@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import (
+    Asset,
     Finding,
     Organization,
     SlaPolicy,
@@ -30,6 +31,10 @@ from models import (
 )
 from schemas.sla_policy import (
     SlaActivateRequest,
+    SlaAssignmentRequest,
+    SlaAssignmentResponse,
+    SlaDefaultPolicyRequest,
+    SlaDefaultPolicyResponse,
     SlaPolicyCreate,
     SlaPolicyCreatedResponse,
     SlaPolicyDetailResponse,
@@ -65,6 +70,10 @@ from app.core.permissions import Permission
 from app.db.session import get_db
 
 router = APIRouter(prefix="/organizations/sla-policies", tags=["sla-policies"])
+# Slice 4 adds two surfaces that are not nested under ``/sla-policies``:
+# the organization default pointer and per-asset assignment.
+default_router = APIRouter(prefix="/organizations", tags=["sla-policies"])
+asset_router = APIRouter(prefix="/assets", tags=["sla-policies"])
 
 _READ_DEP = require_permissions_dep(Permission.FINDING_READ)
 _WRITE_DEP = require_permissions_dep(Permission.ORG_MANAGE)
@@ -282,6 +291,18 @@ def _map_integrity_error(exc: IntegrityError) -> AppError:
         return ConflictError(
             "SLA policy is referenced by findings",
             code="sla_policy_referenced_by_findings",
+        )
+    if constraint == "fk_sla_assignment_asset":
+        return NotFoundError("Asset not found", code="asset_not_found")
+    if constraint == "fk_sla_assignment_policy":
+        return ConflictError(
+            "SLA policy does not belong to this organization",
+            code="sla_cross_tenant_assignment",
+        )
+    if constraint == "uq_sla_assignment_asset":
+        return ConflictError(
+            "SLA policy assignment already exists",
+            code="sla_assignment_conflict",
         )
     if "immutable" in message.lower():
         return ConflictError(
@@ -1119,3 +1140,265 @@ async def deactivate_sla_policy(
 
     db.refresh(policy)
     return _policy_payload(policy)
+
+
+# ── organization default + asset assignment (Slice 4) ───────────────────────
+
+
+def _assert_usable_policy(
+    db: Session, policy: SlaPolicy
+) -> SlaPolicyVersion:
+    """Refuse a policy that the resolver would silently skip.
+
+    The resolver tolerates archived/version-less/unpublished policies by
+    falling through, but the API must never create such a pointer in the
+    first place. Callers hold the policy row lock so this check cannot race
+    an archive/deactivate of the same policy.
+    """
+    if policy.archived_at is not None:
+        raise ConflictError(
+            "Archived SLA policies cannot be selected",
+            code="sla_not_active",
+        )
+    if policy.active_version_id is None:
+        raise ConflictError(
+            "SLA policy has no active version", code="sla_not_active"
+        )
+    version = (
+        db.query(SlaPolicyVersion)
+        .filter(
+            SlaPolicyVersion.id == policy.active_version_id,
+            SlaPolicyVersion.policy_id == policy.id,
+        )
+        .first()
+    )
+    if (
+        version is None
+        or version.status != _PUBLISHED
+        or version.published_at is None
+    ):
+        raise ConflictError(
+            "SLA policy active version is not published",
+            code="sla_not_active",
+        )
+    return version
+
+
+def _default_response(organization: Organization) -> dict[str, Any]:
+    return {
+        "organization_id": organization.id,
+        "default_sla_policy_id": organization.default_sla_policy_id,
+    }
+
+
+@default_router.put(
+    "/sla-default-policy", response_model=SlaDefaultPolicyResponse
+)
+async def set_default_sla_policy(
+    request: Request,
+    data: SlaDefaultPolicyRequest,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    """Atomically point the organization at a usable, org-owned policy.
+
+    Locks the organization row first and the policy row second (fixed order),
+    then re-checks eligibility. Re-setting the current default is a 200 no-op.
+    Applies to findings evaluated afterwards only; no finding row is touched.
+    """
+    organization = (
+        db.query(Organization)
+        .filter(Organization.id == principal.organization_id)
+        .with_for_update()
+        .first()
+    )
+    if organization is None:
+        raise NotFoundError(
+            "Organization not found", code="organization_not_found"
+        )
+
+    policy = (
+        db.query(SlaPolicy)
+        .filter(
+            SlaPolicy.id == data.policy_id,
+            SlaPolicy.organization_id == principal.organization_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if policy is None:
+        raise NotFoundError(
+            "SLA policy not found", code="sla_policy_not_found"
+        )
+
+    _assert_usable_policy(db, policy)
+
+    previous_id = organization.default_sla_policy_id
+    if previous_id == policy.id:
+        # Release the row locks; nothing changed.
+        db.commit()
+        return _default_response(organization)
+
+    with _db_write(db):
+        organization.default_sla_policy_id = policy.id
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.default_changed",
+            details={
+                "policy_id": policy.id,
+                "previous_policy_id": previous_id,
+            },
+            request=request,
+        )
+
+    db.refresh(organization)
+    return _default_response(organization)
+
+
+@asset_router.put(
+    "/{asset_id}/sla-policy", response_model=SlaAssignmentResponse
+)
+async def assign_asset_sla_policy(
+    asset_id: int,
+    request: Request,
+    data: SlaAssignmentRequest,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    """Assign (or replace) an asset's SLA policy.
+
+    Locks the asset row, then the policy row, then re-checks eligibility so an
+    assignment can never land on a policy that is archived or deactivated
+    concurrently. Re-assigning the same policy is a 200 no-op.
+    """
+    asset = (
+        db.query(Asset)
+        .filter(
+            Asset.id == asset_id,
+            Asset.organization_id == principal.organization_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if asset is None:
+        raise NotFoundError("Asset not found", code="asset_not_found")
+
+    policy = (
+        db.query(SlaPolicy)
+        .filter(
+            SlaPolicy.id == data.policy_id,
+            SlaPolicy.organization_id == principal.organization_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if policy is None:
+        raise ConflictError(
+            "SLA policy does not belong to this organization",
+            code="sla_cross_tenant_assignment",
+        )
+
+    _assert_usable_policy(db, policy)
+
+    assignment = (
+        db.query(SlaPolicyAssignment)
+        .filter(
+            SlaPolicyAssignment.organization_id == principal.organization_id,
+            SlaPolicyAssignment.asset_id == asset.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    previous_id = assignment.policy_id if assignment is not None else None
+    if assignment is not None and previous_id == policy.id:
+        db.commit()
+        return {"asset_id": asset.id, "policy_id": policy.id}
+
+    with _db_write(db):
+        if assignment is None:
+            assignment = SlaPolicyAssignment(
+                organization_id=principal.organization_id,
+                asset_id=asset.id,
+                policy_id=policy.id,
+                created_by=principal.user.id,
+            )
+            db.add(assignment)
+        else:
+            assignment.policy_id = policy.id
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.assigned",
+            details={
+                "asset_id": asset.id,
+                "policy_id": policy.id,
+                "previous_policy_id": previous_id,
+            },
+            request=request,
+        )
+
+    db.refresh(assignment)
+    return {"asset_id": assignment.asset_id, "policy_id": assignment.policy_id}
+
+
+@asset_router.delete(
+    "/{asset_id}/sla-policy", status_code=status.HTTP_204_NO_CONTENT
+)
+async def unassign_asset_sla_policy(
+    asset_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_WRITE_DEP),
+    _stepup: None = Depends(_STEPUP_DEP),
+):
+    """Remove an asset's SLA override; idempotent 204.
+
+    Returns 404 for an asset outside the caller's organization. A missing
+    assignment is a successful no-op so callers can retry safely.
+    """
+    asset = (
+        db.query(Asset)
+        .filter(
+            Asset.id == asset_id,
+            Asset.organization_id == principal.organization_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if asset is None:
+        raise NotFoundError("Asset not found", code="asset_not_found")
+
+    assignment = (
+        db.query(SlaPolicyAssignment)
+        .filter(
+            SlaPolicyAssignment.organization_id == principal.organization_id,
+            SlaPolicyAssignment.asset_id == asset.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if assignment is None:
+        db.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    previous_id = assignment.policy_id
+    with _db_write(db):
+        db.delete(assignment)
+        record_audit(
+            db,
+            organization_id=principal.organization_id,
+            actor=principal.user.username,
+            action="sla_policy.unassigned",
+            details={
+                "asset_id": asset.id,
+                "policy_id": previous_id,
+            },
+            request=request,
+        )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

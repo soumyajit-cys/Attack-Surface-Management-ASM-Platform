@@ -164,6 +164,10 @@ EXPECTED = {
     ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"): frozenset({Permission.ORG_MANAGE}),
     ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"): frozenset({Permission.ORG_MANAGE}),
     ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"): frozenset({Permission.ORG_MANAGE}),
+    # Phase 4b.5 Slice 4: default pointer and asset assignment are org-managed.
+    ("PUT", "/api/v1/organizations/sla-default-policy"): frozenset({Permission.ORG_MANAGE}),
+    ("PUT", "/api/v1/assets/{asset_id}/sla-policy"): frozenset({Permission.ORG_MANAGE}),
+    ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"): frozenset({Permission.ORG_MANAGE}),
 }
 
 
@@ -201,6 +205,10 @@ EXPECTED_STEPUP = {
     ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"),
     ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"),
     ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"),
+    # Phase 4b.5 Slice 4: default change and both assignment writes need step-up.
+    ("PUT", "/api/v1/organizations/sla-default-policy"),
+    ("PUT", "/api/v1/assets/{asset_id}/sla-policy"),
+    ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"),
 }
 
 

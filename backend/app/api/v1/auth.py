@@ -38,6 +38,7 @@ from schemas.auth import (
 from app.core.audit import client_ip, record_audit
 from app.core.config import settings
 from app.core.errors import BadRequestError, ConflictError, UnauthenticatedError
+from services.findings.sla_seed import seed_default_sla_policy
 from app.core.permissions import permissions_for_role
 from app.db.session import get_db
 from app.api.deps import (
@@ -116,6 +117,13 @@ async def register(
         raise ConflictError(
             "Organization name already taken", code="organization_taken"
         )
+
+    try:
+        seed_default_sla_policy(db, org.id)
+    except Exception:
+        # Keep org creation and its seeded default atomic.
+        db.rollback()
+        raise
 
     user = User(
         organization_id=org.id,

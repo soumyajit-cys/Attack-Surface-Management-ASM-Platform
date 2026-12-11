@@ -76,6 +76,12 @@ COVERED_ELSEWHERE = {
     ("DELETE", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}"),
     ("PUT", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder"),
     ("POST", "/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/publish"),
+    # Phase 4b.5 Slice 4 default/assignment routes are org-scoped and reject
+    # foreign ids with identical 404/409 responses; covered end-to-end in
+    # test_sla_assignments_api.py::test_tenant_isolation_for_default_and_assignment.
+    ("PUT", "/api/v1/organizations/sla-default-policy"),
+    ("PUT", "/api/v1/assets/{asset_id}/sla-policy"),
+    ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"),
 }
 COVERED_ID_ROUTES = {
     ("GET", "/api/v1/scans/{scan_id}"),
