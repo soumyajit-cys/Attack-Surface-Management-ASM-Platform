@@ -410,6 +410,12 @@ def test_rescan_without_severity_leaves_sla_untouched(db, org):
     _make_default_policy(
         db, org, rules=({"priority": 10, "duration": 14, "severity": "high"},)
     )
+    policy = (
+        db.query(SlaPolicy)
+        .filter(SlaPolicy.organization_id == org.id, SlaPolicy.archived_at.is_(None))
+        .one()
+    )
+    version = db.get(SlaPolicyVersion, policy.active_version_id)
     asset = _make_asset(db, org.id)
     seeded = _seed_finding(
         db,
@@ -420,8 +426,8 @@ def test_rescan_without_severity_leaves_sla_untouched(db, org):
         due_date=datetime(2026, 5, 1, tzinfo=UTC),
         sla_evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
         sla_evaluation={"matched": True, "sentinel": True},
-        sla_policy_id=1,
-        sla_policy_version_id=2,
+        sla_policy_id=policy.id,
+        sla_policy_version_id=version.id,
     )
 
     updated, _ = upsert_finding(
@@ -435,7 +441,7 @@ def test_rescan_without_severity_leaves_sla_untouched(db, org):
     assert updated.due_date == datetime(2026, 5, 1, tzinfo=UTC)
     assert updated.sla_evaluated_at == datetime(2026, 1, 1, tzinfo=UTC)
     assert updated.sla_evaluation == {"matched": True, "sentinel": True}
-    assert updated.sla_policy_id == 1
+    assert updated.sla_policy_id == policy.id
 
 
 # ── reopen through the single PATCH ─────────────────────────────────────────
@@ -480,7 +486,7 @@ def test_patch_reopen_restarts_clock_and_clears_alert(db, api_env, client):
     assert payload["reason"] == "reopen"
 
 
-def test_patch_reopen_false_positive_to_in_progress(db, api_env, client):
+def test_patch_reopen_false_positive_to_open(db, api_env, client):
     org = api_env["org"]
     headers = api_env["headers"]
     _make_default_policy(
@@ -499,7 +505,7 @@ def test_patch_reopen_false_positive_to_in_progress(db, api_env, client):
 
     response = client.patch(
         f"/api/v1/findings/{finding.id}",
-        json={"status": "in_progress"},
+        json={"status": "open"},
         headers={**headers, "If-Match": f'"{finding.version}"'},
     )
     assert response.status_code == 200, response.text
