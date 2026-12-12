@@ -39,6 +39,17 @@ from services.findings.state_machine import (
     requires_justification,
     validate_transition,
 )
+from services.findings.status_filters import (
+    ACTIONABLE_STATUSES,
+    DISMISSED_STATUSES,
+)
+from services.findings.sla import (
+    SLA_CHANGE_EVENT_TYPE,
+    SlaClockChange,
+    apply_reopen,
+    resolve_for_assets,
+    sla_event_comment,
+)
 
 MAX_BATCH_SIZE = 100
 
@@ -195,6 +206,18 @@ def _result(finding: Finding, *, changed: bool) -> dict[str, Any]:
     }
 
 
+def _sla_change_event(
+    *, finding_id: int, change: SlaClockChange, user_id: int
+) -> FindingEvent:
+    """Build the audit event for a reopen-driven clock change."""
+    return FindingEvent(
+        finding_id=finding_id,
+        event_type=SLA_CHANGE_EVENT_TYPE,
+        user_id=user_id,
+        comment=sla_event_comment(change),
+    )
+
+
 def bulk_update_status(
     db: Session,
     *,
@@ -246,12 +269,33 @@ def bulk_update_status(
         updated_count = 0
         changed_asset_ids: set[int] = set()
 
+        # Reopen restarts the SLA clock against the current effective bundle.
+        # Pin one bundle per affected asset for the whole batch; never resolve
+        # per finding.
+        reopen_targets_clock = target_status in ACTIONABLE_STATUSES
+        reopening_asset_ids = {
+            locked[item.id].asset_id
+            for item in changing
+            if locked[item.id].status in DISMISSED_STATUSES
+        }
+        bundles = (
+            resolve_for_assets(
+                db, organization_id, asset_ids=reopening_asset_ids
+            )
+            if reopen_targets_clock and reopening_asset_ids
+            else {}
+        )
+
         # Nothing above mutated ORM state: only now do we apply the batch.
         for item in ordered:
             finding = locked[item.id]
             changed = finding.status != target_status
             if changed:
                 old_status = finding.status
+                is_reopen = (
+                    old_status in DISMISSED_STATUSES
+                    and target_status in ACTIONABLE_STATUSES
+                )
                 finding.status = target_status
                 if target_status == "resolved":
                     finding.resolved_at = now
@@ -259,6 +303,26 @@ def bulk_update_status(
                 elif target_status == "accepted_risk":
                     finding.suppression_reason = justification
                     finding.suppressed_by = actor_id
+                if is_reopen:
+                    change = apply_reopen(
+                        bundles[finding.asset_id],
+                        organization_id=organization_id,
+                        severity=finding.severity,
+                        category=finding.category,
+                        reopened_at=now,
+                        existing_due_at=finding.due_date,
+                        existing_policy_id=finding.sla_policy_id,
+                        existing_policy_version_id=finding.sla_policy_version_id,
+                    )
+                    for key, value in change.patch.items():
+                        setattr(finding, key, value)
+                    events.append(
+                        _sla_change_event(
+                            finding_id=finding.id,
+                            change=change,
+                            user_id=actor_id,
+                        )
+                    )
                 finding.version += 1
                 changed_asset_ids.add(finding.asset_id)
                 events.append(
