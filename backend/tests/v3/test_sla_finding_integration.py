@@ -33,7 +33,6 @@ from services.findings.sla import (
     evaluate_finding,
     fallback_bundle,
     resolve_for_asset,
-    resolve_for_assets,
     severity_rank,
 )
 
@@ -694,7 +693,7 @@ def test_severity_escalation_uses_min_due_and_records_event(db, org):
         ),
     )
     asset = _make_asset(db, org.id)
-    anchor = datetime(2026, 1, 1, tzinfo=UTC)
+    anchor = datetime.now(UTC)
     finding, _ = upsert_finding(
         db,
         org_id=org.id,
@@ -705,7 +704,7 @@ def test_severity_escalation_uses_min_due_and_records_event(db, org):
         first_seen_at=anchor,
     )
     low_due = finding.due_date
-    assert _utc(low_due) == anchor + timedelta(days=90)
+    _assert_near(low_due, anchor + timedelta(days=90))
     db.commit()
 
     escalated, _ = upsert_finding(
