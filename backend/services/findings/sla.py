@@ -20,6 +20,7 @@ policies or assignments are never read.
 from __future__ import annotations
 
 import copy
+import json
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -37,6 +38,8 @@ from models import (
     SlaPolicyRule,
     SlaPolicyVersion,
 )
+from models.alert_integration import AlertSeverity
+from services.alerts.alerting_service import SEVERITY_ORDER
 from services.findings.sla_config import (
     ALLOWED_CONDITION_FIELDS,
     ALLOWED_CONDITION_OPERATORS,
@@ -49,11 +52,22 @@ from services.findings.sla_config import (
 
 logger = logging.getLogger(__name__)
 
-AnchorSource = Literal["first_seen_at", "created_at", "evaluated_at"]
+AnchorSource = Literal[
+    "first_seen_at",
+    "created_at",
+    "evaluated_at",
+    "reopen",
+    "severity_change",
+]
 
 RESOLUTION_ASSET_ASSIGNMENT = "asset_assignment"
 RESOLUTION_ORG_DEFAULT = "org_default"
 RESOLUTION_FALLBACK_CONSTANTS = "fallback_constants"
+
+#: Single FindingEvent type used to record an SLA clock change. The table has
+#: no CHECK/enum constraint on ``event_type`` (Slice 5), so this reuses the
+#: existing text column instead of introducing a schema change.
+SLA_CHANGE_EVENT_TYPE = "sla_change"
 
 _PUBLISHED = "published"
 
@@ -147,6 +161,46 @@ class SlaEvaluation:
             "resolution_source": self.resolution_source,
             "evaluated_at": self.evaluated_at.isoformat(),
         }
+
+
+@dataclass(frozen=True)
+class SlaClockChange:
+    """The SLA column patch produced by a reopen or a severity escalation.
+
+    ``patch`` may be applied directly to a :class:`Finding` (or merged into an
+    ``ON CONFLICT`` update set); it never contains ``sla_alerted_at`` except
+    for reopen, where clearing it is part of the contract.
+    """
+
+    patch: Mapping[str, Any]
+    reason: str
+    old_due_at: datetime | None
+    new_due_at: datetime | None
+    old_policy_id: int | None
+    new_policy_id: int | None
+    old_policy_version_id: int | None
+    new_policy_version_id: int | None
+
+    def event_details(self) -> dict[str, Any]:
+        """A clock-change payload safe to persist in ``FindingEvent``."""
+
+        def _iso(value: datetime | None) -> str | None:
+            return value.isoformat() if value is not None else None
+
+        return {
+            "reason": self.reason,
+            "old_due_date": _iso(self.old_due_at),
+            "new_due_date": _iso(self.new_due_at),
+            "old_sla_policy_id": self.old_policy_id,
+            "new_sla_policy_id": self.new_policy_id,
+            "old_sla_policy_version_id": self.old_policy_version_id,
+            "new_sla_policy_version_id": self.new_policy_version_id,
+        }
+
+
+def sla_event_comment(change: SlaClockChange) -> str:
+    """Serialise a clock change for ``FindingEvent.comment`` (stable keys)."""
+    return json.dumps(change.event_details(), sort_keys=True)
 
 
 # ── pure evaluator ──────────────────────────────────────────────────────────
@@ -341,6 +395,138 @@ def due_at_from_snapshot(snapshot: Mapping[str, Any]) -> datetime | None:
         return None
     return _ensure_utc(datetime.fromisoformat(anchor)) + timedelta(
         days=int(duration)
+    )
+
+
+# ── lifecycle patches (single source of clock logic) ───────────────────────
+
+
+def severity_rank(value: str | None) -> int | None:
+    """Rank a severity using the repository's existing ordering constant."""
+    if value is None:
+        return None
+    try:
+        return SEVERITY_ORDER[AlertSeverity(str(value).lower())]
+    except (KeyError, ValueError):
+        return None
+
+
+def assert_bundle_organization(
+    bundle: SlaBundle, organization_id: int
+) -> None:
+    """Refuse to evaluate a finding with another tenant's pinned bundle."""
+    policy = bundle.policy
+    if policy is not None and policy.organization_id != int(organization_id):
+        raise ValueError(
+            "SLA bundle belongs to organization "
+            f"{policy.organization_id}, not {organization_id}"
+        )
+
+
+def evaluation_columns(evaluation: SlaEvaluation) -> dict[str, Any]:
+    """Map an evaluation onto the ``findings`` SLA columns."""
+    return {
+        "due_date": evaluation.due_at,
+        "sla_policy_id": evaluation.policy_id,
+        "sla_policy_version_id": evaluation.policy_version_id,
+        "sla_rule_id": evaluation.rule_id,
+        "sla_rule_key": evaluation.rule_key,
+        "sla_evaluated_at": evaluation.evaluated_at,
+        "sla_evaluation": evaluation.to_snapshot(),
+    }
+
+
+def apply_reopen(
+    bundle: SlaBundle,
+    *,
+    organization_id: int,
+    severity: str | None,
+    category: str | None,
+    reopened_at: datetime,
+    existing_due_at: datetime | None,
+    existing_policy_id: int | None,
+    existing_policy_version_id: int | None,
+) -> SlaClockChange:
+    """Restart the clock at ``reopened_at`` with the current bundle.
+
+    Always returns a patch: a policy that yields no rule clears ``due_date``
+    and records ``matched=false`` (the documented reopen contract).
+    """
+    assert_bundle_organization(bundle, organization_id)
+    when = _ensure_utc(reopened_at)
+    evaluation = evaluate(
+        bundle,
+        {"severity": severity, "category": category},
+        anchor=when,
+        anchor_source="reopen",
+        evaluated_at=when,
+    )
+    patch = evaluation_columns(evaluation)
+    patch["sla_alerted_at"] = None
+    return SlaClockChange(
+        patch=patch,
+        reason="reopen",
+        old_due_at=existing_due_at,
+        new_due_at=evaluation.due_at,
+        old_policy_id=existing_policy_id,
+        new_policy_id=evaluation.policy_id,
+        old_policy_version_id=existing_policy_version_id,
+        new_policy_version_id=evaluation.policy_version_id,
+    )
+
+
+def apply_severity_change(
+    bundle: SlaBundle,
+    *,
+    organization_id: int,
+    old_severity: str | None,
+    new_severity: str,
+    category: str | None,
+    changed_at: datetime,
+    existing_due_at: datetime | None,
+    existing_policy_id: int | None,
+    existing_policy_version_id: int | None,
+) -> SlaClockChange | None:
+    """Return the escalation patch, or ``None`` when nothing changes.
+
+    Escalation only: ``due = min(existing_due, changed_at + new_duration)``,
+    with a NULL existing due meaning "no limit". Downgrades and severities
+    without a matching rule leave the deadline and snapshot untouched.
+    """
+    assert_bundle_organization(bundle, organization_id)
+    old_rank = severity_rank(old_severity)
+    new_rank = severity_rank(new_severity)
+    if old_rank is None or new_rank is None or new_rank <= old_rank:
+        return None
+
+    when = _ensure_utc(changed_at)
+    evaluation = evaluate(
+        bundle,
+        {"severity": new_severity, "category": category},
+        anchor=when,
+        anchor_source="severity_change",
+        evaluated_at=when,
+    )
+    if not evaluation.matched or evaluation.due_at is None:
+        return None
+
+    candidate = evaluation.due_at
+    if (
+        existing_due_at is not None
+        and _ensure_utc(existing_due_at) <= candidate
+    ):
+        # min() keeps the existing (earlier) deadline: nothing changes.
+        return None
+
+    return SlaClockChange(
+        patch=evaluation_columns(evaluation),
+        reason="severity_escalation",
+        old_due_at=existing_due_at,
+        new_due_at=candidate,
+        old_policy_id=existing_policy_id,
+        new_policy_id=evaluation.policy_id,
+        old_policy_version_id=existing_policy_version_id,
+        new_policy_version_id=evaluation.policy_version_id,
     )
 
 
