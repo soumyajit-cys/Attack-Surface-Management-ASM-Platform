@@ -14,6 +14,16 @@ from services.findings.state_machine import (
     STATUS_PERMISSIONS,
 )
 from services.findings.status_filters import normalize_status_filter
+from services.findings.status_filters import (
+    ACTIONABLE_STATUSES,
+    DISMISSED_STATUSES,
+)
+from services.findings.sla import (
+    SLA_CHANGE_EVENT_TYPE,
+    apply_reopen,
+    resolve_for_asset,
+    sla_event_comment,
+)
 from app.core.permissions import Permission
 from app.api.deps import Principal, require_permissions_dep
 from app.db.session import get_db
@@ -304,6 +314,7 @@ async def patch_finding(
         finding.status = new_status
         workflow_changed = True
         status_changed = True
+        changed_at = datetime.now(timezone.utc)
 
         from models.finding_event import FindingEvent
 
@@ -317,8 +328,38 @@ async def patch_finding(
         )
         db.add(event)
 
+        # Reopen (dismissed -> actionable) restarts the SLA clock against the
+        # current effective bundle, atomically with the status change above.
+        if (
+            old_status in DISMISSED_STATUSES
+            and new_status in ACTIONABLE_STATUSES
+        ):
+            bundle = resolve_for_asset(
+                db, principal.organization_id, finding.asset_id
+            )
+            change = apply_reopen(
+                bundle,
+                organization_id=principal.organization_id,
+                severity=finding.severity,
+                category=finding.category,
+                reopened_at=changed_at,
+                existing_due_at=finding.due_date,
+                existing_policy_id=finding.sla_policy_id,
+                existing_policy_version_id=finding.sla_policy_version_id,
+            )
+            for key, value in change.patch.items():
+                setattr(finding, key, value)
+            db.add(
+                FindingEvent(
+                    finding_id=finding.id,
+                    event_type=SLA_CHANGE_EVENT_TYPE,
+                    user_id=principal.user.id,
+                    comment=sla_event_comment(change),
+                )
+            )
+
         if new_status == "resolved":
-            finding.resolved_at = datetime.now(timezone.utc)
+            finding.resolved_at = changed_at
             finding.resolved_by = principal.user.id
         elif new_status == "accepted_risk":
             finding.suppression_reason = justification

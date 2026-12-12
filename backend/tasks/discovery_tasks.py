@@ -36,6 +36,7 @@ from metrics.prometheus import (
 )
 from models.finding import Finding
 from services.findings.upsert import upsert_finding, legacy_dedupe_key
+from services.findings.sla import resolve_for_assets
 from models.scan_history import ScanHistory
 from services.alerts.alerting_service import process_finding_alerts
 from services.discovery.domain_service import resolve_domain
@@ -737,6 +738,15 @@ def _generate_and_persist_findings(
     new_findings: list[Finding] = []
     upserted_findings: list[Finding] = []
 
+    # Pin the SLA snapshot once for this job's asset (never per finding).
+    bundle = (
+        resolve_for_assets(
+            db, scan.organization_id, asset_ids=[asset_id]
+        ).get(asset_id)
+        if findings_data
+        else None
+    )
+
     for finding in findings_data:
         dedupe_key = finding.get("dedupe_key")
         if not dedupe_key:
@@ -747,6 +757,7 @@ def _generate_and_persist_findings(
             org_id=scan.organization_id,
             asset_id=asset_id,
             dedupe_key=dedupe_key,
+            bundle=bundle,
             title=finding["title"],
             severity=finding["severity"],
             category=finding.get("category", "general"),

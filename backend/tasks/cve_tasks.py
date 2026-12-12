@@ -26,6 +26,7 @@ from models.asset import Asset
 from models.domain import Domain
 from models.finding import Finding
 from services.findings.upsert import upsert_finding
+from services.findings.sla import resolve_for_assets
 from services.findings.status_filters import DISMISSED_STATUSES
 from models.port import Port
 from models.subdomain import Subdomain
@@ -68,6 +69,11 @@ def enrich_asset_findings(self, asset_id: int) -> dict:
         new_findings: list[Finding] = []
         checked = 0
 
+        # Pin the SLA snapshot once for this task's asset.
+        bundle = resolve_for_assets(
+            db, asset.organization_id, asset_ids=[asset_id]
+        ).get(asset_id)
+
         for port, subdomain_name in ports:
             try:
                 vulns = _cached_enrich(cache, port.service, port.banner)
@@ -87,6 +93,7 @@ def enrich_asset_findings(self, asset_id: int) -> dict:
                     org_id=asset.organization_id,
                     asset_id=asset_id,
                     dedupe_key=dedupe_key,
+                    bundle=bundle,
                     title=title,
                     severity=vuln["severity"],
                     category="vulnerability",
