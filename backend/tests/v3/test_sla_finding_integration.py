@@ -940,9 +940,6 @@ def test_archived_policy_preserves_due_on_rescan(db, org):
 
 
 def test_apply_helpers_refuse_foreign_bundle():
-    bundle = resolve_for_assets  # placeholder to keep import used under linters
-    assert bundle is not None
-
     from services.findings.sla import PinnedPolicy, SlaBundle
 
     foreign = SlaBundle(
