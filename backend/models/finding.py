@@ -49,6 +49,24 @@ class Finding(Base):
                 "AND status IN ('open','in_progress')"
             ),
         ),
+        # Phase 4b.5 Slice 5: partial indexes backing the SLA FK columns so
+        # policy version/rule deletes and joins do not scan the findings heap.
+        Index(
+            "ix_findings_org_sla_policy",
+            "organization_id",
+            "sla_policy_id",
+            postgresql_where=text("sla_policy_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_findings_sla_version",
+            "sla_policy_version_id",
+            postgresql_where=text("sla_policy_version_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_findings_sla_rule",
+            "sla_rule_id",
+            postgresql_where=text("sla_rule_id IS NOT NULL"),
+        ),
     )
 
     id = Column(Integer, primary_key=True)
