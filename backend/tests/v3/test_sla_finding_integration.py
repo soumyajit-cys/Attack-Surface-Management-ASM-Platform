@@ -879,7 +879,7 @@ def test_severity_change_never_writes_alerted_at(db, org):
         asset.id,
         key="alerted",
         severity="low",
-        due_date=datetime(2026, 6, 1, tzinfo=UTC),
+        due_date=datetime.now(UTC) + timedelta(days=400),
         sla_alerted_at=alerted,
         sla_evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
         sla_evaluation={"matched": True},
@@ -894,7 +894,9 @@ def test_severity_change_never_writes_alerted_at(db, org):
         severity="critical",
     )
 
+    # A real escalation happened, and it still must not stamp the alert time.
     assert updated.due_date is not None
+    _assert_near(updated.due_date, datetime.now(UTC) + timedelta(days=7))
     assert updated.sla_alerted_at == alerted
 
 
