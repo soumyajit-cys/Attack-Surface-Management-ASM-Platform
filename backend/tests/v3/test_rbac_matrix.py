@@ -168,6 +168,9 @@ EXPECTED = {
     ("PUT", "/api/v1/organizations/sla-default-policy"): frozenset({Permission.ORG_MANAGE}),
     ("PUT", "/api/v1/assets/{asset_id}/sla-policy"): frozenset({Permission.ORG_MANAGE}),
     ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"): frozenset({Permission.ORG_MANAGE}),
+    # Phase 4b.5 Slice 6: request/status recalculation runs.
+    ("POST", "/api/v1/organizations/sla-recalculations"): frozenset({Permission.ORG_MANAGE}),
+    ("GET", "/api/v1/organizations/sla-recalculations/{run_id}"): frozenset({Permission.FINDING_READ}),
 }
 
 
@@ -209,6 +212,8 @@ EXPECTED_STEPUP = {
     ("PUT", "/api/v1/organizations/sla-default-policy"),
     ("PUT", "/api/v1/assets/{asset_id}/sla-policy"),
     ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"),
+    # Phase 4b.5 Slice 6: starting a recalculation is a sensitive admin write.
+    ("POST", "/api/v1/organizations/sla-recalculations"),
 }
 
 

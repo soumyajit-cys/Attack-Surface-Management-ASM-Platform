@@ -23,7 +23,7 @@ from tests.db_guard import assert_safe_test_db
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 PARENT_REVISION = "b7c8d9e0f1a2"
-HEAD_REVISION = "c9d0e1f2a3b4"
+HEAD_REVISION = "d0e1f2a3b4c5"
 
 EXPECTED_INDEXES = {
     "ix_findings_org_sla_policy": ("organization_id", "sla_policy_id"),

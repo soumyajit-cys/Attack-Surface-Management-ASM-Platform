@@ -82,6 +82,11 @@ COVERED_ELSEWHERE = {
     ("PUT", "/api/v1/organizations/sla-default-policy"),
     ("PUT", "/api/v1/assets/{asset_id}/sla-policy"),
     ("DELETE", "/api/v1/assets/{asset_id}/sla-policy"),
+    # Phase 4b.5 Slice 6: recalculation request/status are org-scoped and
+    # reject foreign asset/policy/run ids with identical 404s; covered
+    # end-to-end in test_sla_recalc_api.py.
+    ("POST", "/api/v1/organizations/sla-recalculations"),
+    ("GET", "/api/v1/organizations/sla-recalculations/{run_id}"),
 }
 COVERED_ID_ROUTES = {
     ("GET", "/api/v1/scans/{scan_id}"),
