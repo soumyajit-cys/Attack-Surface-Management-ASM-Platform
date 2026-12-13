@@ -495,6 +495,10 @@ def _process_batch(
     now: datetime,
 ) -> bool:
     """Process one batch in its own transaction. Returns True when finished."""
+    # Bound the wait for a concurrent worker (and for PATCH/bulk/rescan row
+    # locks) before taking any lock.
+    db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+
     run = (
         db.query(SlaRecalculationRun)
         .filter(SlaRecalculationRun.id == run_id)
@@ -510,9 +514,6 @@ def _process_batch(
 
     run.status = "running"
     run.error_detail = None
-
-    # Bound the wait for concurrent PATCH/bulk/rescan row locks.
-    db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
 
     cursor = run.cursor_finding_id or 0
     query = _eligible_query(db, run).filter(Finding.id > cursor)
