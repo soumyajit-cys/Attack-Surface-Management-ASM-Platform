@@ -82,6 +82,8 @@ or `X-API-Key: <key>`; `/auth/*` and `/health` need neither.
 | `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules` | `PUT` | Put Sla Policy Rules | jwt or X-API-Key |
 | `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules/{rule_id}` | `DELETE` | Delete Sla Policy Rule | jwt or X-API-Key |
 | `/api/v1/organizations/sla-policies/{policy_id}/versions/{version_id}/rules:reorder` | `PUT` | Reorder Sla Policy Rules | jwt or X-API-Key |
+| `/api/v1/organizations/sla-recalculations` | `POST` | Start Sla Recalculation | jwt or X-API-Key |
+| `/api/v1/organizations/sla-recalculations/{run_id}` | `GET` | Get Sla Recalculation | jwt or X-API-Key |
 | `/api/v1/reports/export/all/csv` | `POST` | Export All Csv Endpoint | jwt or X-API-Key |
 | `/api/v1/reports/export/assets/csv` | `POST` | Export Assets Csv Endpoint | jwt or X-API-Key |
 | `/api/v1/reports/export/domains/csv` | `POST` | Export Domains Csv Endpoint | jwt or X-API-Key |

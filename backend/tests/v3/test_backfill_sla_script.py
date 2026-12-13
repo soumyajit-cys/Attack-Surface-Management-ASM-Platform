@@ -104,6 +104,7 @@ def test_one_org_failure_does_not_stop_the_rest(
 ):
     first, _ = org_factory("script-a", "scripta", "scripta@example.com")
     second, _ = org_factory("script-b", "scriptb", "scriptb@example.com")
+    db.commit()
     calls: list[int] = []
 
     def fake_run(db_session, org_id, *, dry_run, batch_size):
@@ -144,6 +145,7 @@ def test_org_id_filters_and_batch_size_is_forwarded(
     org, _ = org_factory(
         "script-only", "scriptonly", "scriptonly@example.com"
     )
+    db.commit()
     seen: list[tuple[int, int]] = []
 
     def fake_run(db_session, org_id, *, dry_run, batch_size):

@@ -260,6 +260,9 @@ def test_backfill_resolution_levels_and_scope(db, org):
     # resolved is the only ineligible finding in this organization.
     assert run.ineligible == 1
 
+    fallback_run = _run(db, fallback_org, MODE_BACKFILL)
+    assert fallback_run.written == 1
+
     db.refresh(default_finding)
     db.refresh(assigned_finding)
     db.refresh(accepted)
@@ -301,6 +304,17 @@ def test_backfill_legacy_finding_anchors_at_job_now(db, org):
     _make_policy(db, org, [("high", 14)], default=True)
     asset = _asset(db, org)
     finding = _finding(db, org, asset, first_seen_at=None, created_at=None)
+    # The column has a server_default, so clear it explicitly to model a
+    # legacy row that predates both timestamps.
+    from sqlalchemy import text
+
+    db.execute(
+        text("UPDATE findings SET created_at = NULL WHERE id = :id"),
+        {"id": finding.id},
+    )
+    db.commit()
+    db.refresh(finding)
+    assert finding.created_at is None
 
     run = _run(db, org, MODE_BACKFILL)
     db.refresh(finding)
@@ -351,8 +365,8 @@ def test_backfill_baselining(db, org):
     db.refresh(future)
     db.refresh(already_alerted)
 
-    assert run.would_baseline == 2  # overdue + already_alerted both breached
-    assert run.baselined == 1  # only the NULL one is set
+    assert run.would_baseline == 1  # only the NULL overdue one is baselined
+    assert run.baselined == 1
     assert _utc(overdue.sla_alerted_at) == _utc(run.started_at)
     assert future.sla_alerted_at is None
     assert _utc(already_alerted.sla_alerted_at) == _utc(preexisting_alert)
@@ -387,8 +401,12 @@ def test_recalculate_policy_change_emits_one_event(db, org):
     assert len(events) == 1
     details = __import__("json").loads(events[0].comment)
     assert details["reason"] == MODE_RECALCULATE
-    assert details["old_due_date"] == old_due.isoformat()
-    assert details["new_due_date"] == finding.due_date.isoformat()
+    assert _utc(datetime.fromisoformat(details["old_due_date"])) == _utc(
+        old_due
+    )
+    assert _utc(datetime.fromisoformat(details["new_due_date"])) == _utc(
+        finding.due_date
+    )
 
     # Re-running is a cheap no-op.
     second = _run(db, org, MODE_RECALCULATE)

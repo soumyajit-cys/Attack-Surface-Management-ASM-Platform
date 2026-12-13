@@ -605,10 +605,14 @@ def execute_run(db: Session, run_id: uuid.UUID) -> SlaRecalculationRun:
 
     # Pin policy bundles once for the whole run. Paging keeps the asset-id
     # query bounded regardless of fleet size.
-    bundles = _pin_bundles(db, run)
-    default_bundle = resolve_for_org(db, run.organization_id)
-    # Close the read transaction so each batch starts cleanly.
-    db.rollback()
+    try:
+        bundles = _pin_bundles(db, run)
+        default_bundle = resolve_for_org(db, run.organization_id)
+        # Close the read transaction so each batch starts cleanly.
+        db.rollback()
+    except Exception as exc:  # noqa: BLE001 - persist a resumable failure
+        _mark_failed(db, run_id, f"{type(exc).__name__}: {exc}")
+        raise
 
     attempts = 0
     try:

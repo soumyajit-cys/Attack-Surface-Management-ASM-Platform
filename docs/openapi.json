@@ -2230,6 +2230,231 @@
         "title": "SlaPolicyVersionResponse",
         "type": "object"
       },
+      "SlaRecalculationRequest": {
+        "additionalProperties": false,
+        "description": "One backfill/recalculation request (optionally scoped).",
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "backfill",
+              "recalculate"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "policy_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Id"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "SlaRecalculationRequest",
+        "type": "object"
+      },
+      "SlaRecalculationResponse": {
+        "description": "Run record returned by POST (202) and GET (status + counts).",
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "baselined": {
+            "title": "Baselined",
+            "type": "integer"
+          },
+          "batch_size": {
+            "title": "Batch Size",
+            "type": "integer"
+          },
+          "cursor_finding_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor Finding Id"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ineligible": {
+            "title": "Ineligible",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "organization_id": {
+            "title": "Organization Id",
+            "type": "integer"
+          },
+          "policy_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Id"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "scanned": {
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "snapshot_severity_drift": {
+            "title": "Snapshot Severity Drift",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "would_baseline": {
+            "title": "Would Baseline",
+            "type": "integer"
+          },
+          "would_change": {
+            "title": "Would Change",
+            "type": "integer"
+          },
+          "would_set": {
+            "title": "Would Set",
+            "type": "integer"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "organization_id",
+          "mode",
+          "status",
+          "dry_run",
+          "asset_id",
+          "policy_id",
+          "cursor_finding_id",
+          "batch_size",
+          "scanned",
+          "would_set",
+          "would_change",
+          "would_baseline",
+          "unchanged",
+          "ineligible",
+          "snapshot_severity_drift",
+          "written",
+          "baselined",
+          "error_detail",
+          "requested_by",
+          "requested_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "SlaRecalculationResponse",
+        "type": "object"
+      },
       "SlaReorderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6001,6 +6226,90 @@
         "summary": "Reorder Sla Policy Rules",
         "tags": [
           "sla-policies"
+        ]
+      }
+    },
+    "/api/v1/organizations/sla-recalculations": {
+      "post": {
+        "operationId": "start_sla_recalculation_api_v1_organizations_sla_recalculations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlaRecalculationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaRecalculationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Sla Recalculation",
+        "tags": [
+          "sla-recalculations"
+        ]
+      }
+    },
+    "/api/v1/organizations/sla-recalculations/{run_id}": {
+      "get": {
+        "operationId": "get_sla_recalculation_api_v1_organizations_sla_recalculations__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaRecalculationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sla Recalculation",
+        "tags": [
+          "sla-recalculations"
         ]
       }
     },

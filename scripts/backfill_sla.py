@@ -66,6 +66,11 @@ def _run_one_org(
                 f"organization {org_id} has an active {active.mode} run; "
                 "refusing to hijack it"
             )
+        if bool(active.dry_run) != bool(dry_run):
+            raise RuntimeError(
+                f"organization {org_id} has an active backfill with "
+                f"dry_run={active.dry_run}; refusing to change its mode"
+            )
         run_id = active.id
         resumed = True
     else:
@@ -142,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     if str(_repo_backend_dir()) not in sys.path:
         sys.path.insert(0, str(_repo_backend_dir()))
 
-    from sqlalchemy.exc import SQLAlchemyError
+    from sqlalchemy.exc import SQLAlchemyError  # noqa: F401 - script error surface
     from models import Organization
     from utils.database import SessionLocal
 
@@ -167,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
                     batch_size=args.batch_size,
                 )
                 _print_counts(result)
-            except (SQLAlchemyError, LookupError, RuntimeError, ValueError) as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate org failures
                 db.rollback()
                 failures += 1
                 print(
