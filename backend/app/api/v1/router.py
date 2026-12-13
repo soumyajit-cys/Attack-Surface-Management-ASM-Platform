@@ -16,6 +16,7 @@ from app.api.v1 import (
     scan_policies,
     scans,
     sla_policies,
+    sla_recalculations,
 )
 
 api_v1_router = APIRouter()
@@ -32,5 +33,6 @@ api_v1_router.include_router(scan_policies.router, prefix="/v1")
 api_v1_router.include_router(sla_policies.router, prefix="/v1")
 api_v1_router.include_router(sla_policies.default_router, prefix="/v1")
 api_v1_router.include_router(sla_policies.asset_router, prefix="/v1")
+api_v1_router.include_router(sla_recalculations.router, prefix="/v1")
 api_v1_router.include_router(audit_logs.router, prefix="/v1")
 api_v1_router.include_router(enrichment.router, prefix="/v1")
