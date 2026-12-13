@@ -249,3 +249,64 @@ def test_model_table_args_declares_same_indexes():
         if getattr(index, "name", None)
     }
     assert set(EXPECTED_INDEXES).issubset(declared)
+
+
+# ── Slice 6 recalculation-run table (additive on c9d0e1f2a3b4) ─────────────
+
+RECALC_PARENT = "c9d0e1f2a3b4"
+RECALC_REVISION = "d0e1f2a3b4c5"
+
+
+def _table_names(app_url):
+    return {
+        row[0]
+        for row in _query(
+            app_url,
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+        )
+    }
+
+
+def _table_indexes(app_url, table):
+    return {
+        row[0]: row[1]
+        for row in _query(
+            app_url,
+            "SELECT indexname, indexdef FROM pg_indexes "
+            "WHERE schemaname = 'public' AND tablename = %s",
+            (table,),
+        )
+    }
+
+
+def test_sla_recalc_run_table_upgrade_downgrade(migrated):
+    app_url = migrated["app_url"]
+
+    _upgrade(migrated, RECALC_PARENT)
+    assert "sla_recalculation_runs" not in _table_names(app_url)
+
+    _upgrade(migrated, "head")
+    assert "sla_recalculation_runs" in _table_names(app_url)
+    indexes = _table_indexes(app_url, "sla_recalculation_runs")
+    assert "uq_sla_recalc_one_active" in indexes
+    definition = indexes["uq_sla_recalc_one_active"]
+    assert "pending" in definition and "running" in definition, definition
+    assert "ix_sla_recalc_org_requested" in indexes
+    assert "ix_sla_recalculation_runs_organization_id" in indexes
+
+    _downgrade(migrated, RECALC_PARENT)
+    assert "sla_recalculation_runs" not in _table_names(app_url)
+
+
+def test_sla_recalc_revision_is_single_head():
+    out = subprocess.run(
+        [sys.executable, "-m", "alembic", "heads"],
+        cwd=BACKEND_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    lines = [line for line in out.stdout.splitlines() if line.strip()]
+    assert len(lines) == 1, out.stdout
+    assert RECALC_REVISION in lines[0]
