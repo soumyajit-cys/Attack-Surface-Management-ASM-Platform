@@ -30,6 +30,7 @@ from models.sla_policy import (
     SlaPolicyRule,
     SlaPolicyAssignment,
 )
+from models.sla_recalculation import SlaRecalculationRun
 
 __all__ = [
     "Base",
@@ -70,4 +71,5 @@ __all__ = [
     "SlaPolicyVersion",
     "SlaPolicyRule",
     "SlaPolicyAssignment",
+    "SlaRecalculationRun",
 ]
