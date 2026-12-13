@@ -25,6 +25,7 @@ celery = Celery(
         "tasks.cve_tasks",
         "tasks.verification_tasks",
         "tasks.retention_tasks",
+        "tasks.sla_tasks",
     ],
 )
 
@@ -73,6 +74,7 @@ celery.conf.update(
         "tasks.scheduler.send_due_email_digests": {"queue": "celery"},
         "tasks.verification.*": {"queue": "scans"},
         "tasks.retention.*": {"queue": "celery"},
+        "tasks.sla.*": {"queue": "celery"},
     },
 
     # ── Beat schedule (scan policies + email digests + verification) ────
