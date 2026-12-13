@@ -709,6 +709,11 @@ def test_concurrent_reopen_is_not_lost(db, org, monkeypatch):
         )
         for key, value in change.patch.items():
             setattr(locked, key, value)
+        # The job must not win this lock; it records a resumable failure.
+        failed = execute_run(db, run.id)
+        db.expire_all()
+        failed = db.get(type(run), run.id)
+        assert failed.status == "failed"
         other.commit()
     finally:
         other.close()
@@ -765,6 +770,10 @@ def test_concurrent_escalation_is_not_lost(db, org, monkeypatch):
         locked.severity = "critical"
         for key, value in change.patch.items():
             setattr(locked, key, value)
+        failed = execute_run(db, run.id)
+        db.expire_all()
+        failed = db.get(type(run), run.id)
+        assert failed.status == "failed"
         other.commit()
     finally:
         other.close()
@@ -784,7 +793,7 @@ def test_concurrent_escalation_is_not_lost(db, org, monkeypatch):
 # ── query bounds and event rules ────────────────────────────────────────────
 
 
-def _count_batch_statements(db, org, asset, run, findings_count):
+def _count_batch_statements(db, org, asset, run):
     bundles = resolve_for_assets(db, org.id, asset_ids=[asset.id])
     default_bundle = resolve_for_org(db, org.id)
     now = datetime.now(UTC)
@@ -832,10 +841,10 @@ def test_batch_query_count_is_bounded(db, org_factory):
             db,
             organization_id=org.id,
             mode=MODE_BACKFILL,
-            batch_size=size,
+            batch_size=size + 1,
         )
         db.commit()
-        counts[size] = _count_batch_statements(db, org, asset, run, size)
+        counts[size] = _count_batch_statements(db, org, asset, run)
 
     # The statement count must not scale with the number of findings.
     assert counts[40] <= counts[1] + 2, counts
