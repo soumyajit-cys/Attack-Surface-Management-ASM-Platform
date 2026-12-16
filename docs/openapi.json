@@ -1923,6 +1923,22 @@
             ],
             "title": "Active Version Id"
           },
+          "active_version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version Number"
+          },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "archived_at": {
             "anyOf": [
               {
@@ -1934,6 +1950,11 @@
               }
             ],
             "title": "Archived At"
+          },
+          "assignment_count": {
+            "default": 0,
+            "title": "Assignment Count",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -1951,9 +1972,19 @@
             ],
             "title": "Description"
           },
+          "has_draft": {
+            "default": false,
+            "title": "Has Draft",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -2003,6 +2034,22 @@
             ],
             "title": "Active Version Id"
           },
+          "active_version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version Number"
+          },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "archived_at": {
             "anyOf": [
               {
@@ -2014,6 +2061,11 @@
               }
             ],
             "title": "Archived At"
+          },
+          "assignment_count": {
+            "default": 0,
+            "title": "Assignment Count",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -2031,9 +2083,19 @@
             ],
             "title": "Description"
           },
+          "has_draft": {
+            "default": false,
+            "title": "Has Draft",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",

@@ -94,8 +94,7 @@ export function SlaRecalculationPanel({
   }
 
   const currentKey = paramKey(params())
-  const previewReady =
-    preview?.status === 'completed' && previewKey === currentKey
+  const previewReady = preview?.status === 'completed' && previewKey === currentKey
   const runInProgress =
     busy || (run != null && (run.status === 'pending' || run.status === 'running'))
 
@@ -126,7 +125,9 @@ export function SlaRecalculationPanel({
 
   const handleError = (err: unknown) => {
     if (getApiErrorCode(err) === 'sla_recalc_in_progress') {
-      setError('Another SLA recalculation is already running for this organization. Try again when it finishes.')
+      setError(
+        'Another SLA recalculation is already running for this organization. Try again when it finishes.',
+      )
       setLiveMessage('Another recalculation is already running.')
       return
     }
@@ -211,7 +212,10 @@ export function SlaRecalculationPanel({
           </select>
         </div>
         <div>
-          <label htmlFor="sla-recalc-scope" className="block text-sm font-medium text-gray-700 mb-1">
+          <label
+            htmlFor="sla-recalc-scope"
+            className="block text-sm font-medium text-gray-700 mb-1"
+          >
             Scope
           </label>
           <select
@@ -231,7 +235,10 @@ export function SlaRecalculationPanel({
 
         {scope === 'policy' && (
           <div>
-            <label htmlFor="sla-recalc-policy" className="block text-sm font-medium text-gray-700 mb-1">
+            <label
+              htmlFor="sla-recalc-policy"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
               Policy
             </label>
             <select
@@ -257,7 +264,10 @@ export function SlaRecalculationPanel({
 
         {scope === 'asset' && (
           <div>
-            <label htmlFor="sla-recalc-asset" className="block text-sm font-medium text-gray-700 mb-1">
+            <label
+              htmlFor="sla-recalc-asset"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
               Asset ID
             </label>
             <input
@@ -288,9 +298,15 @@ export function SlaRecalculationPanel({
           className="btn-primary flex items-center gap-2"
           onClick={() => void startRun()}
           disabled={!previewReady || runInProgress}
-          title={previewReady ? undefined : 'Run a completed preview with the same parameters first'}
+          title={
+            previewReady ? undefined : 'Run a completed preview with the same parameters first'
+          }
         >
-          {runInProgress ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+          {runInProgress ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Play className="w-4 h-4" />
+          )}
           Run
         </button>
       </div>

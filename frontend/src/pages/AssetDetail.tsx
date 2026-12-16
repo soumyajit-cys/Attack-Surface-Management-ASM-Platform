@@ -63,7 +63,9 @@ export function AssetDetail() {
       .then((data) => {
         if (!cancelled) {
           // Only non-archived policies with an active version can be assigned.
-          setSlaPolicies(data.filter((policy) => !policy.archived && policy.active_version_number != null))
+          setSlaPolicies(
+            data.filter((policy) => !policy.archived && policy.active_version_number != null),
+          )
         }
       })
       .catch(() => undefined)
@@ -80,7 +82,11 @@ export function AssetDetail() {
       await fetchAsset()
       addToast({ type: 'success', title: 'SLA policy assigned' })
     } catch (error) {
-      addToast({ type: 'error', title: 'Failed to assign policy', message: getApiErrorMessage(error) })
+      addToast({
+        type: 'error',
+        title: 'Failed to assign policy',
+        message: getApiErrorMessage(error),
+      })
     } finally {
       setSlaSaving(false)
     }
@@ -94,7 +100,11 @@ export function AssetDetail() {
       await fetchAsset()
       addToast({ type: 'success', title: 'SLA policy unassigned' })
     } catch (error) {
-      addToast({ type: 'error', title: 'Failed to unassign policy', message: getApiErrorMessage(error) })
+      addToast({
+        type: 'error',
+        title: 'Failed to unassign policy',
+        message: getApiErrorMessage(error),
+      })
     } finally {
       setSlaSaving(false)
     }
@@ -231,6 +241,68 @@ export function AssetDetail() {
             </p>
           </div>
         </div>
+      </div>
+
+      <div className="card p-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-semibold text-gray-900">SLA policy</h2>
+          <span className="badge badge-info">
+            {describeResolutionSource(asset.sla_policy?.source)}
+          </span>
+        </div>
+        <p className="text-sm text-gray-600">
+          Effective policy:{' '}
+          <span className="font-medium text-gray-900">
+            {asset.sla_policy?.name ?? 'Built-in defaults'}
+          </span>
+          {asset.sla_policy?.version_number != null ? ` (v${asset.sla_policy.version_number})` : ''}
+        </p>
+        {canManage && (
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor="asset-sla-policy"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
+                Assign a policy
+              </label>
+              <select
+                id="asset-sla-policy"
+                className="input w-64"
+                value={slaPolicyId}
+                onChange={(event) => setSlaPolicyId(event.target.value)}
+              >
+                <option value="">Select a policy…</option>
+                {slaPolicies.map((policy) => (
+                  <option key={policy.id} value={policy.id}>
+                    {policy.name}
+                    {policy.active_version_number != null
+                      ? ` (v${policy.active_version_number})`
+                      : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => void assignSlaPolicy()}
+              disabled={!slaPolicyId || slaSaving}
+            >
+              Assign
+            </button>
+            {asset.sla_assignment_policy_id != null && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void unassignSlaPolicy()}
+                disabled={slaSaving}
+              >
+                Unassign
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="card">

@@ -204,7 +204,8 @@ export function FindingDetail() {
                       <div className="flex justify-between gap-4">
                         <dt className="text-gray-500">Duration</dt>
                         <dd className="text-gray-900 text-right">
-                          {finding.sla.duration_days} day{finding.sla.duration_days === 1 ? '' : 's'}
+                          {finding.sla.duration_days} day
+                          {finding.sla.duration_days === 1 ? '' : 's'}
                         </dd>
                       </div>
                     )}

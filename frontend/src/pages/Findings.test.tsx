@@ -278,4 +278,76 @@ describe('Findings page', () => {
       )
     })
   })
+
+  it('renders an SLA badge for each sla_state', async () => {
+    const now = Date.now()
+    const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString()
+    vi.mocked(api.getFindings).mockResolvedValue({
+      total: 4,
+      page: 1,
+      page_size: 20,
+      items: [
+        {
+          id: 1,
+          title: 'Overdue finding',
+          severity: 'high',
+          category: 'tls',
+          description: 'd',
+          recommendation: 'r',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+          sla_state: 'overdue',
+          due_date: iso(-60 * 60 * 1000),
+        },
+        {
+          id: 2,
+          title: 'Due soon finding',
+          severity: 'high',
+          category: 'tls',
+          description: 'd',
+          recommendation: 'r',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+          sla_state: 'due_soon',
+          due_date: iso(2 * 60 * 60 * 1000),
+        },
+        {
+          id: 3,
+          title: 'No SLA finding',
+          severity: 'low',
+          category: 'tls',
+          description: 'd',
+          recommendation: 'r',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+          sla_state: 'no_sla',
+        },
+        {
+          id: 4,
+          title: 'Never evaluated finding',
+          severity: 'low',
+          category: 'tls',
+          description: 'd',
+          recommendation: 'r',
+          asset_id: 1,
+          asset_name: 'example.com',
+          created_at: '2026-11-07T00:00:00Z',
+          sla_state: 'not_evaluated',
+        },
+      ],
+    })
+
+    renderWithRouter(<Findings />)
+
+    await screen.findByText('Overdue finding')
+    expect(await screen.findByText('Overdue')).toBeInTheDocument()
+    expect(await screen.findByText('Due soon')).toBeInTheDocument()
+    expect(screen.getAllByText('No SLA').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Not evaluated').length).toBeGreaterThan(0)
+    // The raw UTC ISO due date is exposed as the tooltip.
+    expect(screen.getByTitle(iso(-60 * 60 * 1000))).toBeInTheDocument()
+  })
 })

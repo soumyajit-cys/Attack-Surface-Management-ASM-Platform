@@ -164,7 +164,11 @@ export function SlaRuleEditor({
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-gray-900">Draft rules</h3>
         {!disabled && (
-          <button type="button" className="btn-secondary flex items-center gap-2" onClick={openCreate}>
+          <button
+            type="button"
+            className="btn-secondary flex items-center gap-2"
+            onClick={openCreate}
+          >
             <Plus className="w-4 h-4" /> Add rule
           </button>
         )}
@@ -174,12 +178,22 @@ export function SlaRuleEditor({
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
-              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Priority</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Conditions</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Duration</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Enabled</th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                Priority
+              </th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                Conditions
+              </th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                Duration
+              </th>
+              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                Enabled
+              </th>
               {!disabled && (
-                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
+                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">
+                  Actions
+                </th>
               )}
             </tr>
           </thead>
@@ -319,7 +333,10 @@ export function SlaRuleEditor({
 
           <div className="flex flex-wrap items-end gap-4">
             <div>
-              <label htmlFor="sla-rule-duration" className="block text-sm font-medium text-gray-700 mb-1">
+              <label
+                htmlFor="sla-rule-duration"
+                className="block text-sm font-medium text-gray-700 mb-1"
+              >
                 Duration (days)
               </label>
               <input
@@ -348,7 +365,8 @@ export function SlaRuleEditor({
 
           {form.severities.length === 0 && form.categories.length === 0 && (
             <p className="text-sm text-amber-700" role="note">
-              No conditions selected: this rule matches every finding and shadows the rules below it.
+              No conditions selected: this rule matches every finding and shadows the rules below
+              it.
             </p>
           )}
 

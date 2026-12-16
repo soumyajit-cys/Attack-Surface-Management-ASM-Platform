@@ -29,9 +29,7 @@ export type SlaSeverity = (typeof SLA_SEVERITIES)[number]
 export type SlaCategory = (typeof SLA_CATEGORIES)[number]
 
 export function humanizeSlaValue(value: string): string {
-  return value
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (character) => character.toUpperCase())
+  return value.replace(/_/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase())
 }
 
 const STATE_LABELS: Record<SlaState, string> = {
@@ -73,7 +71,9 @@ export function hasEmptyConditions(conditions: SlaConditionDocument | null | und
  */
 export function shadowsRulesBelow(rule: SlaRule, rules: ReadonlyArray<SlaRule>): boolean {
   if (!rule.is_enabled || !hasEmptyConditions(rule.conditions)) return false
-  return rules.some((other) => other.id !== rule.id && other.is_enabled && other.priority > rule.priority)
+  return rules.some(
+    (other) => other.id !== rule.id && other.is_enabled && other.priority > rule.priority,
+  )
 }
 
 function conditionClause(condition: { field: string; op: string; value: unknown }): string {
@@ -113,10 +113,7 @@ export function dueDateAbsolute(value: string | null | undefined): string {
 }
 
 /** Short relative rendering, e.g. "in 2 days", "3 hours overdue". */
-export function dueDateRelative(
-  value: string | null | undefined,
-  now: Date = new Date(),
-): string {
+export function dueDateRelative(value: string | null | undefined, now: Date = new Date()): string {
   const date = toDate(value)
   if (!date) return '—'
   const deltaMs = date.getTime() - now.getTime()
@@ -196,7 +193,9 @@ export function slaChangeLines(comment: string | null | undefined): string[] {
   const oldDue = typeof record.old_due_date === 'string' ? record.old_due_date : null
   const newDue = typeof record.new_due_date === 'string' ? record.new_due_date : null
   if (oldDue || newDue) {
-    lines.push(`Deadline: ${oldDue ? dueDateAbsolute(oldDue) : '—'} → ${newDue ? dueDateAbsolute(newDue) : '—'}.`)
+    lines.push(
+      `Deadline: ${oldDue ? dueDateAbsolute(oldDue) : '—'} → ${newDue ? dueDateAbsolute(newDue) : '—'}.`,
+    )
   }
 
   const oldVersion = record.old_sla_policy_version_id

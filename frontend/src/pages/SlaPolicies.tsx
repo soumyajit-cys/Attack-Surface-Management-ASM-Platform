@@ -44,10 +44,18 @@ function ReadOnlyRules({ rules }: { rules: SlaRule[] }) {
       <table className="w-full">
         <thead>
           <tr className="border-b border-gray-200 bg-gray-50">
-            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Priority</th>
-            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Conditions</th>
-            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Duration</th>
-            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Enabled</th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+              Priority
+            </th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+              Conditions
+            </th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+              Duration
+            </th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+              Enabled
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-200">
@@ -99,7 +107,12 @@ function ConfirmDialog({ state, onClose }: { state: ConfirmState; onClose: () =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="sla-confirm-title" className="card p-6 max-w-lg w-full space-y-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sla-confirm-title"
+        className="card p-6 max-w-lg w-full space-y-4"
+      >
         <h2 id="sla-confirm-title" className="text-lg font-semibold text-gray-900">
           {state.title}
         </h2>
@@ -160,7 +173,11 @@ export function SlaPolicies() {
       const data = await api.listSlaPolicies(true)
       setPolicies(data)
     } catch (err) {
-      addToast({ type: 'error', title: 'Failed to load SLA policies', message: getApiErrorMessage(err) })
+      addToast({
+        type: 'error',
+        title: 'Failed to load SLA policies',
+        message: getApiErrorMessage(err),
+      })
     } finally {
       setLoading(false)
     }
@@ -206,15 +223,20 @@ export function SlaPolicies() {
     }
   }
 
-  const handleMutationError = (err: unknown) => {
+  const handleMutationError = async (err: unknown) => {
     const code = getApiErrorCode(err)
     if (code === 'sla_version_conflict') {
       setConflict(true)
       return
     }
     if (code === 'precondition_required') {
+      // A 428 means the client sent no/stale If-Match: a client defect.
+      // Reload the draft, then surface the generic error (selectPolicy clears
+      // the error banner, so set it afterwards).
+      if (selectedId != null) {
+        await selectPolicy(selectedId)
+      }
       setError('The editor is out of date. Reload the draft and try again.')
-      if (selectedId != null) void selectPolicy(selectedId)
       return
     }
     setError(getApiErrorMessage(err))
@@ -226,7 +248,7 @@ export function SlaPolicies() {
     try {
       await action()
     } catch (err) {
-      handleMutationError(err)
+      await handleMutationError(err)
     } finally {
       setBusy(false)
     }
@@ -288,13 +310,10 @@ export function SlaPolicies() {
       title: 'Publish this draft version?',
       body: `The draft becomes immutable and can then be activated. ${NOW_EFFECT}`,
       confirmLabel: 'Publish',
-      action: withReload(
-        async () => {
-          const result = await api.publishSlaVersion(detail.id, draft.id, etag)
-          setEtag(result.etag)
-        },
-        'Draft version published',
-      ),
+      action: withReload(async () => {
+        const result = await api.publishSlaVersion(detail.id, draft.id, etag)
+        setEtag(result.etag)
+      }, 'Draft version published'),
     })
   }
 
@@ -382,14 +401,15 @@ export function SlaPolicies() {
       setEtag(draftResult.etag)
       addToast({ type: 'success', title: 'SLA policy created' })
     } catch (err) {
-      handleMutationError(err)
+      await handleMutationError(err)
     } finally {
       setBusy(false)
     }
   }
 
   const hasEnabledRule = draftRules.some((rule) => rule.is_enabled)
-  const publishedVersions = detail?.versions.filter((version) => version.status === 'published') ?? []
+  const publishedVersions =
+    detail?.versions.filter((version) => version.status === 'published') ?? []
 
   return (
     <div className="space-y-6">
@@ -401,7 +421,11 @@ export function SlaPolicies() {
           </p>
         </div>
         {canManage && (
-          <button type="button" className="btn-primary flex items-center gap-2" onClick={() => setShowCreate(true)}>
+          <button
+            type="button"
+            className="btn-primary flex items-center gap-2"
+            onClick={() => setShowCreate(true)}
+          >
             <Plus className="w-4 h-4" /> New policy
           </button>
         )}
@@ -429,7 +453,10 @@ export function SlaPolicies() {
             />
           </div>
           <div>
-            <label htmlFor="sla-new-description" className="block text-sm font-medium text-gray-700 mb-1">
+            <label
+              htmlFor="sla-new-description"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
               Description
             </label>
             <textarea
@@ -469,20 +496,26 @@ export function SlaPolicies() {
                     onClick={() => void selectPolicy(policy.id)}
                     aria-current={selectedId === policy.id ? 'true' : undefined}
                     className={`w-full text-left px-3 py-2 rounded-lg ${
-                      selectedId === policy.id ? 'bg-primary-50 text-primary-700' : 'hover:bg-gray-50'
+                      selectedId === policy.id
+                        ? 'bg-primary-50 text-primary-700'
+                        : 'hover:bg-gray-50'
                     }`}
                   >
                     <span className="font-medium">{policy.name}</span>
                     <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
                       {policy.is_default && <span className="badge badge-info">Default</span>}
                       {policy.archived && <span className="badge badge-low">Archived</span>}
-                      {policy.has_draft && <span className="badge badge-medium">Draft pending</span>}
+                      {policy.has_draft && (
+                        <span className="badge badge-medium">Draft pending</span>
+                      )}
                     </span>
                     <span className="block text-xs text-gray-500 mt-0.5">
                       {policy.active_version_number != null
                         ? `Active v${policy.active_version_number}`
                         : 'No active version'}
-                      {policy.assignment_count > 0 ? ` · ${policy.assignment_count} assignment(s)` : ''}
+                      {policy.assignment_count > 0
+                        ? ` · ${policy.assignment_count} assignment(s)`
+                        : ''}
                     </span>
                   </button>
                 </li>
@@ -493,7 +526,9 @@ export function SlaPolicies() {
 
         <div className="lg:col-span-2 space-y-6">
           {!selectedId && (
-            <div className="card p-8 text-center text-gray-500">Select a policy to view its rules.</div>
+            <div className="card p-8 text-center text-gray-500">
+              Select a policy to view its rules.
+            </div>
           )}
 
           {detailLoading && (
@@ -523,19 +558,29 @@ export function SlaPolicies() {
                       {detail.is_default && <span className="badge badge-info">Default</span>}
                       {detail.archived && <span className="badge badge-low">Archived</span>}
                     </div>
-                    {detail.description && <p className="text-sm text-gray-600 mt-1">{detail.description}</p>}
+                    {detail.description && (
+                      <p className="text-sm text-gray-600 mt-1">{detail.description}</p>
+                    )}
                   </div>
                   {canManage && !detail.archived && (
                     <div className="flex flex-wrap gap-2">
                       {!detail.is_default && (
-                        <button type="button" className="btn-secondary flex items-center gap-1" onClick={makeDefault}>
+                        <button
+                          type="button"
+                          className="btn-secondary flex items-center gap-1"
+                          onClick={makeDefault}
+                        >
                           <Star className="w-4 h-4" /> Set default
                         </button>
                       )}
                       <button type="button" className="btn-secondary" onClick={deactivatePolicy}>
                         Deactivate
                       </button>
-                      <button type="button" className="btn-secondary flex items-center gap-1" onClick={archivePolicy}>
+                      <button
+                        type="button"
+                        className="btn-secondary flex items-center gap-1"
+                        onClick={archivePolicy}
+                      >
                         <Archive className="w-4 h-4" /> Archive
                       </button>
                     </div>
@@ -543,11 +588,19 @@ export function SlaPolicies() {
                 </div>
 
                 {conflict && (
-                  <div role="alert" className="flex items-center justify-between gap-4 border border-danger-200 bg-danger-50 rounded-lg px-4 py-3">
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-4 border border-danger-200 bg-danger-50 rounded-lg px-4 py-3"
+                  >
                     <span className="text-sm text-danger-700">
-                      Someone else changed this draft. Reload to get the latest version before saving again.
+                      Someone else changed this draft. Reload to get the latest version before
+                      saving again.
                     </span>
-                    <button type="button" className="btn-secondary" onClick={() => void reloadSelected()}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void reloadSelected()}
+                    >
                       Reload
                     </button>
                   </div>
@@ -581,7 +634,9 @@ export function SlaPolicies() {
                         className="btn-primary"
                         onClick={publishDraft}
                         disabled={busy || !hasEnabledRule}
-                        title={hasEnabledRule ? undefined : 'Enable at least one rule before publishing'}
+                        title={
+                          hasEnabledRule ? undefined : 'Enable at least one rule before publishing'
+                        }
                       >
                         Publish draft
                       </button>
@@ -597,10 +652,18 @@ export function SlaPolicies() {
                   <table className="w-full">
                     <thead>
                       <tr className="border-b border-gray-200">
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Version</th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Published</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
+                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                          Version
+                        </th>
+                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                          Status
+                        </th>
+                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                          Published
+                        </th>
+                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">
+                          Actions
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
@@ -613,23 +676,28 @@ export function SlaPolicies() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-sm">
-                            <span className={`badge ${statusBadge(version)}`}>{version.status}</span>
+                            <span className={`badge ${statusBadge(version)}`}>
+                              {version.status}
+                            </span>
                           </td>
                           <td className="px-3 py-2 text-sm text-gray-500">
-                            {version.published_at ? new Date(version.published_at).toLocaleString() : '—'}
+                            {version.published_at
+                              ? new Date(version.published_at).toLocaleString()
+                              : '—'}
                           </td>
                           <td className="px-3 py-2 text-right">
                             {canManage && !detail.archived && (
                               <div className="flex justify-end gap-2">
-                                {version.status === 'published' && version.id !== detail.active_version_id && (
-                                  <button
-                                    type="button"
-                                    className="text-sm text-primary-600 hover:underline"
-                                    onClick={() => activateVersion(version)}
-                                  >
-                                    Activate
-                                  </button>
-                                )}
+                                {version.status === 'published' &&
+                                  version.id !== detail.active_version_id && (
+                                    <button
+                                      type="button"
+                                      className="text-sm text-primary-600 hover:underline"
+                                      onClick={() => activateVersion(version)}
+                                    >
+                                      Activate
+                                    </button>
+                                  )}
                                 {version.status === 'published' && !detail.has_draft && (
                                   <button
                                     type="button"
@@ -654,12 +722,15 @@ export function SlaPolicies() {
                     </tbody>
                   </table>
                 </div>
-                {canManage && publishedVersions.length > 0 && !detail.has_draft && !detail.archived && (
-                  <p className="text-sm text-gray-500">
-                    Active version is v{detail.active_version_number ?? '—'}. Use "Create draft from this
-                    version" to start a new draft from any published version.
-                  </p>
-                )}
+                {canManage &&
+                  publishedVersions.length > 0 &&
+                  !detail.has_draft &&
+                  !detail.archived && (
+                    <p className="text-sm text-gray-500">
+                      Active version is v{detail.active_version_number ?? '—'}. Use "Create draft
+                      from this version" to start a new draft from any published version.
+                    </p>
+                  )}
               </div>
             </>
           )}

@@ -72,6 +72,57 @@ function withAdapter(script: (path: string) => Plan, calls: string[]): { restore
   return { restore: () => void (client.defaults.adapter = previous) }
 }
 
+describe('SLA ETag handling', () => {
+  it('returns the ETag header and echoes it back as If-Match', async () => {
+    const client = (api as unknown as { client: { defaults: { adapter?: AxiosAdapter } } }).client
+    const previous = client.defaults.adapter
+    const seen: Array<{ url: string; ifMatch: string | undefined }> = []
+    client.defaults.adapter = (async (
+      config: InternalAxiosRequestConfig,
+    ): Promise<AxiosResponse> => {
+      const headers = config.headers as unknown as {
+        get?: (name: string) => string | undefined
+        'If-Match'?: string
+      }
+      seen.push({
+        url: config.url ?? '',
+        ifMatch: headers?.get?.('If-Match') ?? headers?.['If-Match'],
+      })
+      return {
+        data: {
+          id: 3,
+          policy_id: 1,
+          version_number: 2,
+          status: 'draft',
+          edit_version: 8,
+          notes: null,
+          published_at: null,
+          created_at: '2026-01-01T00:00:00Z',
+          rules: [],
+        },
+        status: 200,
+        statusText: '',
+        headers: { etag: '"8"' },
+        config,
+      } as AxiosResponse
+    }) as AxiosAdapter
+
+    try {
+      const read = await api.getSlaPolicyVersion(1, 3)
+      expect(read.etag).toBe('"8"')
+
+      const write = await api.putSlaRules(1, 3, [], '"7"')
+      expect(write.etag).toBe('"8"')
+      expect(seen[1]).toMatchObject({
+        url: '/organizations/sla-policies/1/versions/3/rules',
+        ifMatch: '"7"',
+      })
+    } finally {
+      client.defaults.adapter = previous
+    }
+  })
+})
+
 describe('step-up retry integration', () => {
   afterEach(() => {
     setStepUpRequiredHandler(null)

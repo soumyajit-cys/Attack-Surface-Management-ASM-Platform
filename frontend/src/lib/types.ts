@@ -12,13 +12,7 @@ export interface DigestConfig {
 export type FindingStatus = 'open' | 'in_progress' | 'accepted_risk' | 'resolved' | 'false_positive'
 
 /** SLA presentation state (Phase 4b.5, Slice 7). */
-export type SlaState =
-  | 'not_evaluated'
-  | 'no_sla'
-  | 'inactive'
-  | 'overdue'
-  | 'due_soon'
-  | 'on_track'
+export type SlaState = 'not_evaluated' | 'no_sla' | 'inactive' | 'overdue' | 'due_soon' | 'on_track'
 
 export interface SlaCondition {
   field: string
