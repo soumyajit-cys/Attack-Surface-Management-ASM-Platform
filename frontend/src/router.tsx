@@ -18,6 +18,9 @@ const Scans = lazy(() => import('./pages/Scans').then((m) => ({ default: m.Scans
 const ScanPolicies = lazy(() =>
   import('./pages/ScanPolicies').then((m) => ({ default: m.ScanPolicies })),
 )
+const SlaPolicies = lazy(() =>
+  import('./pages/SlaPolicies').then((m) => ({ default: m.SlaPolicies })),
+)
 const Organizations = lazy(() =>
   import('./pages/Organizations').then((m) => ({ default: m.Organizations })),
 )
@@ -136,6 +139,14 @@ export default function Router() {
           element={
             <LazyPage>
               <ScanPolicies />
+            </LazyPage>
+          }
+        />
+        <Route
+          path="sla-policies"
+          element={
+            <LazyPage>
+              <SlaPolicies />
             </LazyPage>
           }
         />
