@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
-import type { Finding } from '../lib/types'
+import type { Finding, FindingTimelineEvent } from '../lib/types'
 import { SEVERITY_COLORS } from '../lib/types'
 import { findingStatusBadgeClass, findingStatusLabel } from '../lib/statusBadges'
+import {
+  describeAnchorSource,
+  describeResolutionSource,
+  dueDateAbsolute,
+  slaChangeLines,
+} from '../lib/sla'
+import { SlaStateBadge } from '../components/SlaStateBadge'
 import { ArrowLeft } from 'lucide-react'
 
 export function FindingDetail() {
@@ -12,6 +19,7 @@ export function FindingDetail() {
   const navigate = useNavigate()
   const { addToast } = useToast()
   const [finding, setFinding] = useState<Finding | null>(null)
+  const [timeline, setTimeline] = useState<FindingTimelineEvent[]>([])
   const [loading, setLoading] = useState(true)
 
   const fetchFinding = async () => {
@@ -31,8 +39,20 @@ export function FindingDetail() {
     }
   }
 
+  const fetchTimeline = async () => {
+    if (!id) return
+    try {
+      const data = await api.getFindingTimeline(Number(id))
+      setTimeline(data.items)
+    } catch {
+      // The timeline is supplementary; a failure must not block the finding.
+      setTimeline([])
+    }
+  }
+
   useEffect(() => {
     fetchFinding()
+    fetchTimeline()
   }, [id])
 
   if (loading) {

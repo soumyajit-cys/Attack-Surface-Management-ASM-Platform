@@ -166,3 +166,48 @@ export function describeResolutionSource(source: string | null | undefined): str
       return 'the stored policy snapshot'
   }
 }
+
+/**
+ * Defensive rendering of an ``sla_change`` event comment.
+ *
+ * The comment is a JSON object written by the backend, but historical or
+ * hand-edited rows may not be valid JSON, so invalid input falls back to the
+ * raw text rather than throwing.
+ */
+export function slaChangeLines(comment: string | null | undefined): string[] {
+  const raw = (comment ?? '').trim()
+  if (!raw) return ['SLA clock updated.']
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return [raw]
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return [raw]
+  }
+
+  const record = parsed as Record<string, unknown>
+  const lines: string[] = []
+  const reason = typeof record.reason === 'string' ? record.reason : null
+  if (reason) lines.push(`Reason: ${humanizeSlaValue(reason)}.`)
+
+  const oldDue = typeof record.old_due_date === 'string' ? record.old_due_date : null
+  const newDue = typeof record.new_due_date === 'string' ? record.new_due_date : null
+  if (oldDue || newDue) {
+    lines.push(`Deadline: ${oldDue ? dueDateAbsolute(oldDue) : '—'} → ${newDue ? dueDateAbsolute(newDue) : '—'}.`)
+  }
+
+  const oldVersion = record.old_sla_policy_version_id
+  const newVersion = record.new_sla_policy_version_id
+  if (typeof oldVersion === 'number' || typeof newVersion === 'number') {
+    lines.push(
+      `Policy version: ${typeof oldVersion === 'number' ? `#${oldVersion}` : '—'} → ${
+        typeof newVersion === 'number' ? `#${newVersion}` : '—'
+      }.`,
+    )
+  }
+
+  return lines.length ? lines : ['SLA clock updated.']
+}

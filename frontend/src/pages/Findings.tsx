@@ -10,6 +10,7 @@ import {
   findingStatusLabel,
 } from '../lib/statusBadges'
 import { Search, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { SlaStateBadge } from '../components/SlaStateBadge'
 
 const PAGE_SIZE = 20
 
@@ -122,6 +123,9 @@ export function Findings() {
                   Status
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  SLA
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Category
                 </th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -158,6 +162,9 @@ export function Findings() {
                       {findingStatusLabel(finding.status ?? 'open')}
                     </span>
                   </td>
+                  <td className="px-4 py-4">
+                    <SlaStateBadge state={finding.sla_state} dueDate={finding.due_date} />
+                  </td>
                   <td className="px-4 py-4 text-gray-500 capitalize">
                     {finding.category.replace('_', ' ')}
                   </td>
@@ -171,14 +178,14 @@ export function Findings() {
               ))}
               {loading && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
                     <Loader2 className="w-6 h-6 animate-spin inline-block text-primary-600" />
                   </td>
                 </tr>
               )}
               {!loading && filteredFindings.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
                     No findings found
                   </td>
                 </tr>
