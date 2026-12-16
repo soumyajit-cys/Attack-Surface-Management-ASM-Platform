@@ -23,6 +23,7 @@ from services.findings.sla import (
     apply_reopen,
     resolve_for_asset,
     sla_event_comment,
+    sla_state,
 )
 from app.core.permissions import Permission
 from app.api.deps import Principal, require_permissions_dep
@@ -144,6 +145,10 @@ async def list_findings(
         .all()
     )
 
+    # One ``now`` for the whole page: every row is classified against the
+    # same instant and no per-finding query is issued for SLA state.
+    now = datetime.now(timezone.utc)
+
     return {
         "total": total,
         "page": page,
@@ -166,10 +171,61 @@ async def list_findings(
                 "resolved_at": f.resolved_at,
                 "first_seen_at": f.first_seen_at,
                 "last_seen_at": f.last_seen_at,
+                "due_date": f.due_date,
+                "sla_evaluated_at": f.sla_evaluated_at,
+                "sla_policy_id": f.sla_policy_id,
+                "sla_state": _sla_state_for(f, now),
                 "asset_name": _asset_name(db, f.asset_id, principal.organization_id),
             }
             for f in items
         ],
+    }
+
+
+def _sla_state_for(finding: Finding, now: datetime) -> str:
+    """Stored-columns-only SLA classification (no policy-table reads)."""
+    return sla_state(
+        due_date=finding.due_date,
+        sla_evaluated_at=finding.sla_evaluated_at,
+        status=finding.status,
+        now=now,
+    )
+
+
+def _sla_detail(db: Session, finding: Finding) -> dict | None:
+    """Build the detail ``sla`` object from the stored snapshot.
+
+    The snapshot is authoritative for evaluation facts (anchor, rule,
+    duration, resolution source). A single query resolves the display name of
+    the referenced policy; no live rules are re-read.
+    """
+    snapshot = finding.sla_evaluation
+    if not isinstance(snapshot, dict):
+        return None
+
+    policy_name = None
+    if finding.sla_policy_id is not None:
+        from models.sla_policy import SlaPolicy
+
+        policy_name = (
+            db.query(SlaPolicy.name)
+            .filter(
+                SlaPolicy.id == finding.sla_policy_id,
+                SlaPolicy.organization_id == finding.organization_id,
+            )
+            .scalar()
+        )
+
+    return {
+        "matched": snapshot.get("matched"),
+        "policy_version_number": snapshot.get("version_number"),
+        "rule_priority": snapshot.get("rule_priority"),
+        "duration_days": snapshot.get("duration_days"),
+        "anchor": snapshot.get("anchor"),
+        "anchor_source": snapshot.get("anchor_source"),
+        "resolution_source": snapshot.get("resolution_source"),
+        "due_at": snapshot.get("due_at"),
+        "policy_name": policy_name,
     }
 
 
@@ -198,6 +254,8 @@ async def get_finding(
 
         raise NotFoundError("Finding not found", code="finding_not_found")
 
+    now = datetime.now(timezone.utc)
+
     return {
         "id": finding.id,
         "asset_id": finding.asset_id,
@@ -218,6 +276,11 @@ async def get_finding(
         "resolved_at": finding.resolved_at,
         "first_seen_at": finding.first_seen_at,
         "last_seen_at": finding.last_seen_at,
+        "due_date": finding.due_date,
+        "sla_evaluated_at": finding.sla_evaluated_at,
+        "sla_policy_id": finding.sla_policy_id,
+        "sla_state": _sla_state_for(finding, now),
+        "sla": _sla_detail(db, finding),
     }
 
 
