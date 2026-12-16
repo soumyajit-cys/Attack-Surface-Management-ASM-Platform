@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useToast } from '../components/ui/Toaster'
 import { api, getApiErrorMessage } from '../lib/api'
-import type { AssetDetailData } from '../lib/types'
+import { useAuth } from '../contexts/AuthContext'
+import { canManageSla, describeResolutionSource } from '../lib/sla'
+import type { AssetDetailData, SlaPolicy } from '../lib/types'
 import type { AssetGraphData } from '../AssetGraph'
 import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 import { AssetGraph } from '../AssetGraph'
@@ -11,11 +13,16 @@ export function AssetDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { addToast } = useToast()
+  const { user } = useAuth()
+  const canManage = canManageSla(user)
   const [asset, setAsset] = useState<AssetDetailData | null>(null)
   const [loading, setLoading] = useState(true)
   const [graphData, setGraphData] = useState<AssetGraphData | null>(null)
   const [graphLoading, setGraphLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('Info')
+  const [slaPolicies, setSlaPolicies] = useState<SlaPolicy[]>([])
+  const [slaPolicyId, setSlaPolicyId] = useState('')
+  const [slaSaving, setSlaSaving] = useState(false)
 
   const fetchAsset = async () => {
     if (!id) return
@@ -47,6 +54,51 @@ export function AssetDetail() {
     fetchAsset()
     fetchGraph()
   }, [id])
+
+  useEffect(() => {
+    if (!canManage) return
+    let cancelled = false
+    api
+      .listSlaPolicies(false)
+      .then((data) => {
+        if (!cancelled) {
+          // Only non-archived policies with an active version can be assigned.
+          setSlaPolicies(data.filter((policy) => !policy.archived && policy.active_version_number != null))
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [canManage])
+
+  const assignSlaPolicy = async () => {
+    if (!asset || !slaPolicyId) return
+    setSlaSaving(true)
+    try {
+      await api.assignAssetSlaPolicy(asset.id, Number(slaPolicyId))
+      await fetchAsset()
+      addToast({ type: 'success', title: 'SLA policy assigned' })
+    } catch (error) {
+      addToast({ type: 'error', title: 'Failed to assign policy', message: getApiErrorMessage(error) })
+    } finally {
+      setSlaSaving(false)
+    }
+  }
+
+  const unassignSlaPolicy = async () => {
+    if (!asset) return
+    setSlaSaving(true)
+    try {
+      await api.unassignAssetSlaPolicy(asset.id)
+      await fetchAsset()
+      addToast({ type: 'success', title: 'SLA policy unassigned' })
+    } catch (error) {
+      addToast({ type: 'error', title: 'Failed to unassign policy', message: getApiErrorMessage(error) })
+    } finally {
+      setSlaSaving(false)
+    }
+  }
 
   const getCriticalityColor = (c: string) => {
     switch (c) {

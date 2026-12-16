@@ -144,9 +144,110 @@ export function FindingDetail() {
               <p className="text-gray-700">{finding.recommendation}</p>
             </div>
           </div>
+
+          {timeline.length > 0 && (
+            <div className="card p-6">
+              <h2 className="text-lg font-semibold text-gray-900 mb-4">Activity</h2>
+              <ol className="space-y-4">
+                {timeline.map((event) => (
+                  <li key={event.id} className="text-sm">
+                    <p className="font-medium text-gray-900 capitalize">
+                      {event.event_type.replace(/_/g, ' ')}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {new Date(event.created_at).toLocaleString()}
+                    </p>
+                    {event.event_type === 'sla_change' ? (
+                      <ul className="mt-1 text-gray-700 space-y-0.5">
+                        {slaChangeLines(event.comment).map((line, index) => (
+                          <li key={index}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : event.comment ? (
+                      <p className="mt-1 text-gray-700 whitespace-pre-wrap">{event.comment}</p>
+                    ) : event.old_value || event.new_value ? (
+                      <p className="mt-1 text-gray-700">
+                        {event.old_value ?? '—'} → {event.new_value ?? '—'}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         </div>
 
         <div className="space-y-6">
+          <div className="card p-6">
+            <h2 className="text-lg font-semibold text-gray-900 mb-4">SLA</h2>
+            <SlaStateBadge state={finding.sla_state} dueDate={finding.due_date} />
+            <div className="mt-4 text-sm text-gray-600">
+              {finding.sla ? (
+                finding.sla.matched ? (
+                  <dl className="space-y-2">
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-gray-500">Policy</dt>
+                      <dd className="text-gray-900 text-right">
+                        {finding.sla.policy_name ?? 'Unknown'}
+                        {finding.sla.policy_version_number != null
+                          ? ` v${finding.sla.policy_version_number}`
+                          : ''}
+                      </dd>
+                    </div>
+                    {finding.sla.rule_priority != null && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-gray-500">Rule priority</dt>
+                        <dd className="text-gray-900 text-right">{finding.sla.rule_priority}</dd>
+                      </div>
+                    )}
+                    {finding.sla.duration_days != null && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-gray-500">Duration</dt>
+                        <dd className="text-gray-900 text-right">
+                          {finding.sla.duration_days} day{finding.sla.duration_days === 1 ? '' : 's'}
+                        </dd>
+                      </div>
+                    )}
+                    {finding.sla.anchor && (
+                      <div>
+                        <dt className="text-gray-500">Clock starts</dt>
+                        <dd className="text-gray-900">
+                          {dueDateAbsolute(finding.sla.anchor)} —{' '}
+                          {describeAnchorSource(finding.sla.anchor_source)}
+                        </dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt className="text-gray-500">Policy source</dt>
+                      <dd className="text-gray-900">
+                        {describeResolutionSource(finding.sla.resolution_source)}
+                      </dd>
+                    </div>
+                    {finding.sla.due_at && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-gray-500">Due</dt>
+                        <dd className="text-gray-900 text-right" title={finding.sla.due_at}>
+                          {dueDateAbsolute(finding.sla.due_at)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : (
+                  <p>
+                    No rule in the effective policy matched this finding, so no deadline is set.
+                  </p>
+                )
+              ) : finding.sla_state === 'not_evaluated' ? (
+                <p>
+                  This finding has not been evaluated against an SLA policy yet. Its deadline will
+                  be set at the next evaluation.
+                </p>
+              ) : (
+                <p>No SLA snapshot is stored for this finding.</p>
+              )}
+            </div>
+          </div>
+
           <div className="card p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Details</h2>
             <dl className="space-y-4">
