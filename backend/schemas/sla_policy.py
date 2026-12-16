@@ -133,6 +133,13 @@ class SlaPolicyResponse(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Presentation metadata (Slice 7); computed with grouped queries so a
+    # list response never becomes N+1.
+    is_default: bool = False
+    archived: bool = False
+    active_version_number: int | None = None
+    has_draft: bool = False
+    assignment_count: int = 0
 
 
 class SlaPolicyDetailResponse(SlaPolicyResponse):

@@ -360,7 +360,85 @@ def _version_detail(db: Session, version: SlaPolicyVersion) -> dict[str, Any]:
     return data
 
 
-def _policy_payload(policy: SlaPolicy) -> dict[str, Any]:
+def _policy_extras(
+    db: Session, organization_id: int, policies: list[SlaPolicy]
+) -> dict[int, dict[str, Any]]:
+    """Compute list/detail badges with a constant number of grouped queries.
+
+    Returns ``is_default`` (from the org pointer), ``archived``,
+    ``active_version_number``, ``has_draft`` and ``assignment_count`` per
+    policy. Never issues one query per policy.
+    """
+    if not policies:
+        return {}
+    ids = [policy.id for policy in policies]
+
+    organization = db.get(Organization, organization_id)
+    default_id = (
+        organization.default_sla_policy_id if organization is not None else None
+    )
+
+    active_ids = {
+        policy.active_version_id
+        for policy in policies
+        if policy.active_version_id is not None
+    }
+    active_numbers: dict[int, int] = {}
+    if active_ids:
+        active_numbers = {
+            row[0]: row[1]
+            for row in db.query(
+                SlaPolicyVersion.id, SlaPolicyVersion.version_number
+            )
+            .filter(SlaPolicyVersion.id.in_(active_ids))
+            .all()
+        }
+
+    draft_policy_ids = {
+        row[0]
+        for row in db.query(SlaPolicyVersion.policy_id)
+        .filter(
+            SlaPolicyVersion.policy_id.in_(ids),
+            SlaPolicyVersion.status == _DRAFT,
+        )
+        .distinct()
+        .all()
+    }
+
+    assignment_counts = {
+        row[0]: int(row[1])
+        for row in db.query(
+            SlaPolicyAssignment.policy_id, func.count(SlaPolicyAssignment.id)
+        )
+        .filter(
+            SlaPolicyAssignment.organization_id == organization_id,
+            SlaPolicyAssignment.policy_id.in_(ids),
+        )
+        .group_by(SlaPolicyAssignment.policy_id)
+        .all()
+    }
+
+    return {
+        policy.id: {
+            "is_default": policy.id == default_id,
+            "archived": policy.archived_at is not None,
+            "active_version_number": active_numbers.get(
+                policy.active_version_id
+            ),
+            "has_draft": policy.id in draft_policy_ids,
+            "assignment_count": assignment_counts.get(policy.id, 0),
+        }
+        for policy in policies
+    }
+
+
+def _policy_payload(
+    db: Session,
+    policy: SlaPolicy,
+    extras: dict[int, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if extras is None:
+        extras = _policy_extras(db, policy.organization_id, [policy])
     return {
         "id": policy.id,
         "organization_id": policy.organization_id,
@@ -370,6 +448,7 @@ def _policy_payload(policy: SlaPolicy) -> dict[str, Any]:
         "archived_at": policy.archived_at,
         "created_at": policy.created_at,
         "updated_at": policy.updated_at,
+        **extras.get(policy.id, {}),
     }
 
 
@@ -380,7 +459,7 @@ def _policy_detail(db: Session, policy: SlaPolicy) -> dict[str, Any]:
         .order_by(SlaPolicyVersion.version_number.desc())
         .all()
     )
-    data = _policy_payload(policy)
+    data = _policy_payload(db, policy)
     data["versions"] = [_version_payload(version) for version in versions]
     return data
 
@@ -484,7 +563,8 @@ async def list_sla_policies(
     policies = query.order_by(
         SlaPolicy.created_at.desc(), SlaPolicy.id.desc()
     ).all()
-    return [_policy_payload(policy) for policy in policies]
+    extras = _policy_extras(db, principal.organization_id, policies)
+    return [_policy_payload(db, policy, extras) for policy in policies]
 
 
 @router.post(
@@ -540,7 +620,7 @@ async def create_sla_policy(
     db.refresh(draft)
     _set_etag(response, draft.edit_version)
     return {
-        "policy": _policy_payload(policy),
+        "policy": _policy_payload(db, policy),
         "draft": _version_payload(draft),
     }
 
@@ -590,7 +670,7 @@ async def update_sla_policy(
         )
 
     db.refresh(policy)
-    return _policy_payload(policy)
+    return _policy_payload(db, policy)
 
 
 @router.post("/{policy_id}/archive", response_model=SlaPolicyResponse)
@@ -651,7 +731,7 @@ async def archive_sla_policy(
         )
 
     db.refresh(policy)
-    return _policy_payload(policy)
+    return _policy_payload(db, policy)
 
 
 # ── versions ────────────────────────────────────────────────────────────────
@@ -1086,7 +1166,7 @@ async def activate_sla_policy_version(
         )
 
     db.refresh(policy)
-    return _policy_payload(policy)
+    return _policy_payload(db, policy)
 
 
 @router.post("/{policy_id}/deactivate", response_model=SlaPolicyResponse)
@@ -1139,7 +1219,7 @@ async def deactivate_sla_policy(
         )
 
     db.refresh(policy)
-    return _policy_payload(policy)
+    return _policy_payload(db, policy)
 
 
 # ── organization default + asset assignment (Slice 4) ───────────────────────

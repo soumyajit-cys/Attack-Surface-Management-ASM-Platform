@@ -227,6 +227,31 @@ async def get_asset(
 
     counts = _asset_counts(db, principal.organization_id, [asset])[asset.id]
 
+    # Effective SLA policy (asset assignment > org default > constants) plus
+    # the raw assignment pointer. Asset detail only -- the list stays cheap.
+    from models.sla_policy import SlaPolicyAssignment
+    from services.findings.sla import resolve_for_asset
+
+    bundle = resolve_for_asset(db, principal.organization_id, asset.id)
+    sla_policy = {
+        "policy_id": bundle.policy.id if bundle.policy is not None else None,
+        "name": bundle.policy.name if bundle.policy is not None else None,
+        "version_number": (
+            bundle.version.version_number
+            if bundle.version is not None
+            else None
+        ),
+        "source": bundle.resolution_source,
+    }
+    assignment_policy_id = (
+        db.query(SlaPolicyAssignment.policy_id)
+        .filter(
+            SlaPolicyAssignment.organization_id == principal.organization_id,
+            SlaPolicyAssignment.asset_id == asset.id,
+        )
+        .scalar()
+    )
+
     return {
         "id": asset.id,
         "name": asset.name,
@@ -236,6 +261,8 @@ async def get_asset(
         "updated_at": asset.updated_at,
         "risk_score": _risk_score(asset),
         **counts,
+        "sla_policy": sla_policy,
+        "sla_assignment_policy_id": assignment_policy_id,
         "domains": [_domain_data(d) for d in asset.domains],
     }
 

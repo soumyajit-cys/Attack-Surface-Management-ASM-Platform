@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import case, func, text
@@ -65,7 +65,13 @@ ASSET_PAGE_SIZE = 5000
 LOCK_TIMEOUT = "3s"
 MAX_BATCH_RETRIES = 3
 
+#: A pending/running run whose row has not been touched for this long is
+#: considered abandoned (lost task or hard-killed worker). ``updated_at`` is
+#: bumped by every batch commit, so this measures real progress.
+STALE_RUN_MINUTES = 30
+
 _AUDIT_COMPLETED = "sla_policy.recalculation_completed"
+_AUDIT_ABANDONED = "sla_policy.recalculation_abandoned"
 _SYSTEM_ACTOR = "system:sla_recalculation"
 
 
@@ -252,18 +258,44 @@ def create_run(
     )
 
     active = (
-        db.query(SlaRecalculationRun.id)
+        db.query(SlaRecalculationRun)
         .filter(
             SlaRecalculationRun.organization_id == organization_id,
             SlaRecalculationRun.status.in_(("pending", "running")),
         )
+        .with_for_update()
         .first()
     )
     if active is not None:
-        raise ConflictError(
-            "An SLA recalculation is already in progress for this organization",
-            code="sla_recalc_in_progress",
+        now = datetime.now(timezone.utc)
+        last_progress = _utc(
+            active.updated_at or active.requested_at or now
         )
+        if last_progress > now - timedelta(minutes=STALE_RUN_MINUTES):
+            raise ConflictError(
+                "An SLA recalculation is already in progress for this "
+                "organization",
+                code="sla_recalc_in_progress",
+            )
+        # No batch has committed for over STALE_RUN_MINUTES: the worker was
+        # lost. Terminally fail the old row (releasing the partial unique
+        # index) and audit it before starting the replacement.
+        active.status = "failed"
+        active.error_detail = "abandoned"
+        active.finished_at = now
+        record_audit(
+            db,
+            organization_id=organization_id,
+            actor=_SYSTEM_ACTOR,
+            action=_AUDIT_ABANDONED,
+            details={
+                "run_id": str(active.id),
+                "mode": active.mode,
+                "last_progress_at": last_progress.isoformat(),
+                "stale_after_minutes": STALE_RUN_MINUTES,
+            },
+        )
+        db.flush()
 
     run = SlaRecalculationRun(
         organization_id=organization_id,
