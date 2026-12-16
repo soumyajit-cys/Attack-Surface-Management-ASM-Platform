@@ -17,6 +17,11 @@ from typing import Any, NoReturn
 
 SCHEMA_VERSION = 1
 
+#: A provided deadline within this window is surfaced as ``due_soon``. The
+#: threshold is a presentation concern only; breach detection stays strict
+#: (``now > due_date``). Shared by the API/UI so both agree on the boundary.
+SLA_DUE_SOON_HOURS = 48
+
 SLA_SEVERITIES = frozenset({"critical", "high", "medium", "low", "info"})
 
 # The shared category allowlist: the six v1 generator categories plus the

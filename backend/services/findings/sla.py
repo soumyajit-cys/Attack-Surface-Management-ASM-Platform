@@ -46,9 +46,11 @@ from services.findings.sla_config import (
     FALLBACK_SLA_RULES,
     SCHEMA_VERSION,
     SLA_CATEGORIES,
+    SLA_DUE_SOON_HOURS,
     SLA_SEVERITIES,
     validate_conditions,
 )
+from services.findings.status_filters import ACTIONABLE_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -383,6 +385,61 @@ def is_breached(now: datetime, due_date: datetime | None) -> bool:
     if due_date is None:
         return False
     return _ensure_utc(now) > _ensure_utc(due_date)
+
+
+#: Presentation states shared with the frontend. Derived from stored columns
+#: only -- never from live policy rows -- so a list render costs no queries.
+SLA_STATE_NOT_EVALUATED = "not_evaluated"
+SLA_STATE_NO_SLA = "no_sla"
+SLA_STATE_INACTIVE = "inactive"
+SLA_STATE_OVERDUE = "overdue"
+SLA_STATE_DUE_SOON = "due_soon"
+SLA_STATE_ON_TRACK = "on_track"
+
+SlaState = Literal[
+    "not_evaluated",
+    "no_sla",
+    "inactive",
+    "overdue",
+    "due_soon",
+    "on_track",
+]
+
+
+def sla_state(
+    *,
+    due_date: datetime | None,
+    sla_evaluated_at: datetime | None,
+    status: str | None,
+    now: datetime,
+) -> SlaState:
+    """Classify one finding's SLA state using one request-scoped ``now``.
+
+    Precedence (the more restrictive state wins):
+
+    1. no deadline: ``not_evaluated`` before a snapshot exists, else ``no_sla``
+       (a matched-but-no-rule or explicitly unscheduled finding);
+    2. non-actionable status (resolved/false_positive/accepted_risk):
+       ``inactive`` -- a stored deadline is historical, not "overdue";
+    3. past the deadline: ``overdue`` (strict, matches :func:`is_breached`);
+    4. within ``SLA_DUE_SOON_HOURS``: ``due_soon``;
+    5. otherwise ``on_track``.
+    """
+    if due_date is None:
+        if sla_evaluated_at is None:
+            return SLA_STATE_NOT_EVALUATED
+        return SLA_STATE_NO_SLA
+
+    if status not in ACTIONABLE_STATUSES:
+        return SLA_STATE_INACTIVE
+
+    effective_now = _ensure_utc(now)
+    due = _ensure_utc(due_date)
+    if is_breached(effective_now, due):
+        return SLA_STATE_OVERDUE
+    if due <= effective_now + timedelta(hours=SLA_DUE_SOON_HOURS):
+        return SLA_STATE_DUE_SOON
+    return SLA_STATE_ON_TRACK
 
 
 def due_at_from_snapshot(snapshot: Mapping[str, Any]) -> datetime | None:
