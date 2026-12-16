@@ -11,6 +11,127 @@ export interface DigestConfig {
 /** Workflow status values shared by the API and UI (Phase 4b.4). */
 export type FindingStatus = 'open' | 'in_progress' | 'accepted_risk' | 'resolved' | 'false_positive'
 
+/** SLA presentation state (Phase 4b.5, Slice 7). */
+export type SlaState =
+  | 'not_evaluated'
+  | 'no_sla'
+  | 'inactive'
+  | 'overdue'
+  | 'due_soon'
+  | 'on_track'
+
+export interface SlaCondition {
+  field: string
+  op: string
+  value: string | string[]
+}
+
+export interface SlaConditionDocument {
+  schema_version: number
+  conditions: SlaCondition[]
+}
+
+export interface SlaRule {
+  id: number
+  rule_key: string
+  priority: number
+  is_enabled: boolean
+  duration_days: number
+  conditions: SlaConditionDocument
+}
+
+export interface SlaRuleInput {
+  rule_key?: string
+  priority: number
+  is_enabled: boolean
+  duration_days: number
+  conditions: SlaConditionDocument
+}
+
+export interface SlaPolicy {
+  id: number
+  organization_id: number
+  name: string
+  description: string | null
+  active_version_id: number | null
+  archived_at: string | null
+  created_at: string
+  updated_at: string
+  is_default: boolean
+  archived: boolean
+  active_version_number: number | null
+  has_draft: boolean
+  assignment_count: number
+}
+
+export interface SlaPolicyVersion {
+  id: number
+  policy_id: number
+  version_number: number
+  status: string
+  edit_version: number
+  notes: string | null
+  published_at: string | null
+  created_at: string
+}
+
+export interface SlaPolicyVersionDetail extends SlaPolicyVersion {
+  rules: SlaRule[]
+}
+
+export interface SlaPolicyDetail extends SlaPolicy {
+  versions: SlaPolicyVersion[]
+}
+
+export interface SlaRecalculationRun {
+  id: string
+  organization_id: number
+  mode: 'backfill' | 'recalculate'
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  dry_run: boolean
+  asset_id: number | null
+  policy_id: number | null
+  cursor_finding_id: number | null
+  batch_size: number
+  scanned: number
+  would_set: number
+  would_change: number
+  would_baseline: number
+  unchanged: number
+  ineligible: number
+  snapshot_severity_drift: number
+  written: number
+  baselined: number
+  error_detail: string | null
+  requested_by: number | null
+  requested_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface FindingSlaDetail {
+  matched: boolean | null
+  policy_version_number: number | null
+  rule_priority: number | null
+  duration_days: number | null
+  anchor: string | null
+  anchor_source: string | null
+  resolution_source: string | null
+  due_at: string | null
+  policy_name: string | null
+}
+
+export interface FindingTimelineEvent {
+  id: number
+  finding_id: number
+  event_type: string
+  user_id: number | null
+  old_value: string | null
+  new_value: string | null
+  comment: string | null
+  created_at: string
+}
+
 export interface Finding {
   id: number
   asset_id: number
@@ -36,6 +157,13 @@ export interface Finding {
   confidence?: number | null
   /** Stable dedupe key for rescan deduplication. */
   dedupe_key?: string | null
+  /** SLA deadline (UTC ISO) and stored evaluation metadata (Phase 4b.5). */
+  due_date?: string | null
+  sla_evaluated_at?: string | null
+  sla_policy_id?: number | null
+  sla_state?: SlaState | null
+  /** Detail-only stored snapshot summary. */
+  sla?: FindingSlaDetail | null
 }
 
 export interface Scan {
@@ -169,6 +297,14 @@ export interface AssetDetailData {
   findings_count_false_positive?: number
   open_ports: number
   domains: AssetDomain[]
+  /** Effective SLA policy and raw assignment pointer (detail only). */
+  sla_policy?: {
+    policy_id: number | null
+    name: string | null
+    version_number: number | null
+    source: string
+  } | null
+  sla_assignment_policy_id?: number | null
 }
 
 export interface ScanPolicy {
