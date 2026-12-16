@@ -263,7 +263,7 @@ def test_finding_list_adds_no_sla_queries_and_detail_adds_one(
     headers = auth_headers("displayuser")
     asset = _asset(db, org)
     policy = _policy(db, org)
-    due = datetime.now(UTC) + timedelta(days=3)
+    due = datetime.now(UTC) + timedelta(hours=24)
     finding = _finding(
         db,
         org,
@@ -431,7 +431,10 @@ def test_policy_list_exposes_summary_fields(
     )
     db.commit()
 
-    response = client.get("/api/v1/organizations/sla-policies", headers=headers)
+    response = client.get(
+        "/api/v1/organizations/sla-policies?include_archived=true",
+        headers=headers,
+    )
     assert response.status_code == 200, response.text
     by_id = {policy["id"]: policy for policy in response.json()}
 

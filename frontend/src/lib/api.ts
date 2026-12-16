@@ -2,6 +2,7 @@ import axios, {
   AxiosError,
   AxiosInstance,
   AxiosRequestConfig,
+  AxiosResponse,
   InternalAxiosRequestConfig,
 } from 'axios'
 import type {
@@ -24,6 +25,13 @@ import type {
   WsTicket,
   EnrichmentProvider,
   EnrichmentProviderUpsert,
+  SlaPolicy,
+  SlaPolicyDetail,
+  SlaPolicyVersion,
+  SlaPolicyVersionDetail,
+  SlaRuleInput,
+  SlaRecalculationRun,
+  FindingTimelineEvent,
 } from './types'
 import type { AssetGraphData } from '../AssetGraph'
 
@@ -149,7 +157,14 @@ class ApiClient {
     )
 
     this.client.interceptors.response.use(
-      (response) => response.data,
+      (response) => {
+        // Most callers receive the unwrapped body. SLA draft reads/writes
+        // opt into the full response (``__raw``) so the ETag header survives.
+        if ((response.config as InternalAxiosRequestConfig & { __raw?: boolean }).__raw) {
+          return response
+        }
+        return response.data
+      },
       async (error: AxiosError) => {
         const originalRequest = error.config as InternalAxiosRequestConfig & {
           _retry?: boolean
@@ -311,6 +326,24 @@ class ApiClient {
     return this.client.delete<T, T>(url, config) as Promise<T>
   }
 
+  /**
+   * Perform a request and return both the body and the ``ETag`` header.
+   *
+   * Draft SLA reads/mutations use optimistic locking: the state token lives
+   * only in component memory (never localStorage) and is echoed back as
+   * ``If-Match``. A missing ETag is reported as ``null``.
+   */
+  private async requestWithEtag<T>(
+    config: AxiosRequestConfig,
+  ): Promise<{ data: T; etag: string | null }> {
+    const response = await this.client.request<T, AxiosResponse<T>>({
+      ...config,
+      __raw: true,
+    } as AxiosRequestConfig)
+    const raw = response.headers?.etag ?? response.headers?.ETag ?? null
+    return { data: response.data, etag: typeof raw === 'string' ? raw : null }
+  }
+
   // ── auth ───────────────────────────────────────────────────────────────────
   async login(username: string, password: string): Promise<LoginResult> {
     return this.post<LoginResult>('/auth/login', { username, password }).then((data) => {
@@ -435,6 +468,177 @@ class ApiClient {
 
   async getFinding(findingId: number): Promise<Finding> {
     return this.get<Finding>(`/findings/${findingId}`)
+  }
+
+  async getFindingTimeline(
+    findingId: number,
+    params?: { page?: number; page_size?: number },
+  ): Promise<PaginatedResponse<FindingTimelineEvent>> {
+    return this.get<PaginatedResponse<FindingTimelineEvent>>(`/findings/${findingId}/timeline`, {
+      params,
+    })
+  }
+
+  // ── SLA policies (Phase 4b.5) ─────────────────────────────────────────────
+  async listSlaPolicies(includeArchived = false): Promise<SlaPolicy[]> {
+    return this.get<SlaPolicy[]>('/organizations/sla-policies', {
+      params: includeArchived ? { include_archived: true } : undefined,
+    })
+  }
+
+  async getSlaPolicy(policyId: number): Promise<SlaPolicyDetail> {
+    return this.get<SlaPolicyDetail>(`/organizations/sla-policies/${policyId}`)
+  }
+
+  async createSlaPolicy(data: { name: string; description?: string | null }): Promise<{
+    policy: SlaPolicy
+    draft: SlaPolicyVersion
+  }> {
+    return this.post('/organizations/sla-policies', data)
+  }
+
+  async updateSlaPolicy(
+    policyId: number,
+    data: { name?: string; description?: string | null },
+  ): Promise<SlaPolicy> {
+    return this.patch<SlaPolicy>(`/organizations/sla-policies/${policyId}`, data)
+  }
+
+  async archiveSlaPolicy(policyId: number): Promise<SlaPolicy> {
+    return this.post<SlaPolicy>(`/organizations/sla-policies/${policyId}/archive`)
+  }
+
+  async listSlaPolicyVersions(policyId: number): Promise<SlaPolicyVersion[]> {
+    return this.get<SlaPolicyVersion[]>(`/organizations/sla-policies/${policyId}/versions`)
+  }
+
+  async getSlaPolicyVersion(
+    policyId: number,
+    versionId: number,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'get',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}`,
+    })
+  }
+
+  async createSlaPolicyVersion(
+    policyId: number,
+    data: { from_version_id?: number | null; notes?: string | null },
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'post',
+      url: `/organizations/sla-policies/${policyId}/versions`,
+      data,
+    })
+  }
+
+  async updateSlaPolicyVersion(
+    policyId: number,
+    versionId: number,
+    data: { notes?: string | null },
+    etag: string | null,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'patch',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}`,
+      data,
+      headers: etag ? { 'If-Match': etag } : undefined,
+    })
+  }
+
+  async putSlaRules(
+    policyId: number,
+    versionId: number,
+    rules: SlaRuleInput[],
+    etag: string | null,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'put',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}/rules`,
+      data: { rules },
+      headers: etag ? { 'If-Match': etag } : undefined,
+    })
+  }
+
+  async deleteSlaRule(
+    policyId: number,
+    versionId: number,
+    ruleId: number,
+    etag: string | null,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'delete',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}/rules/${ruleId}`,
+      headers: etag ? { 'If-Match': etag } : undefined,
+    })
+  }
+
+  async reorderSlaRules(
+    policyId: number,
+    versionId: number,
+    orderedRuleIds: number[],
+    etag: string | null,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'put',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}/rules:reorder`,
+      data: { ordered_rule_ids: orderedRuleIds },
+      headers: etag ? { 'If-Match': etag } : undefined,
+    })
+  }
+
+  async publishSlaVersion(
+    policyId: number,
+    versionId: number,
+    etag: string | null,
+  ): Promise<{ data: SlaPolicyVersionDetail; etag: string | null }> {
+    return this.requestWithEtag<SlaPolicyVersionDetail>({
+      method: 'post',
+      url: `/organizations/sla-policies/${policyId}/versions/${versionId}/publish`,
+      headers: etag ? { 'If-Match': etag } : undefined,
+    })
+  }
+
+  async activateSlaPolicy(policyId: number, versionId: number): Promise<SlaPolicy> {
+    return this.post<SlaPolicy>(`/organizations/sla-policies/${policyId}/activate`, {
+      version_id: versionId,
+    })
+  }
+
+  async deactivateSlaPolicy(policyId: number): Promise<SlaPolicy> {
+    return this.post<SlaPolicy>(`/organizations/sla-policies/${policyId}/deactivate`)
+  }
+
+  async setDefaultSlaPolicy(policyId: number): Promise<{
+    organization_id: number
+    default_sla_policy_id: number
+  }> {
+    return this.put('/organizations/sla-default-policy', { policy_id: policyId })
+  }
+
+  async assignAssetSlaPolicy(
+    assetId: number,
+    policyId: number,
+  ): Promise<{ asset_id: number; policy_id: number }> {
+    return this.put(`/assets/${assetId}/sla-policy`, { policy_id: policyId })
+  }
+
+  async unassignAssetSlaPolicy(assetId: number): Promise<void> {
+    return this.delete<void>(`/assets/${assetId}/sla-policy`)
+  }
+
+  async startSlaRecalculation(payload: {
+    mode: 'backfill' | 'recalculate'
+    dry_run: boolean
+    asset_id?: number
+    policy_id?: number
+  }): Promise<SlaRecalculationRun> {
+    return this.post<SlaRecalculationRun>('/organizations/sla-recalculations', payload)
+  }
+
+  async getSlaRecalculation(runId: string): Promise<SlaRecalculationRun> {
+    return this.get<SlaRecalculationRun>(`/organizations/sla-recalculations/${runId}`)
   }
 
   // ── change events (asset history) ────────────────────────────────────────
