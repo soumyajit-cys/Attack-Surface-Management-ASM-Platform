@@ -148,7 +148,9 @@ except on reopen.
 than 30 minutes is considered abandoned. The next `POST` marks it `failed`
 with `error_detail = "abandoned"`, records `sla_policy.recalculation_abandoned`,
 and starts the requested run. Within the window the API returns `409
-sla_recalc_in_progress`.
+sla_recalc_in_progress`. An abandoned run is terminal: it never runs, writes
+or changes again, even if its task is redelivered or invoked manually. Start
+a new run instead.
 
 Only one `pending`/`running` run is allowed per organization (partial unique
 index). Runs started in one browser session are tracked in that session only;
@@ -239,7 +241,7 @@ never in `localStorage`/`sessionStorage`.
 | Symptom | Diagnosis / action |
 |---|---|
 | `POST /sla-recalculations` returns `409 sla_recalc_in_progress` | Another run is active and made progress in the last 30 minutes. Wait for completion. Check `SELECT id, status, updated_at FROM sla_recalculation_runs WHERE organization_id = ... ORDER BY requested_at DESC;` |
-| Run stuck in `running`/`pending` | If `updated_at` is older than 30 minutes, post again: the stale run is failed as `abandoned` and replaced. Also check the Celery worker and `tasks.sla.*` routing. |
+| Run stuck in `running`/`pending` | If `updated_at` is older than 30 minutes, post again: the stale run is failed as `abandoned` and replaced. An abandoned run is final and never resumes; work only through the replacement. Also check the Celery worker and `tasks.sla.*` routing. |
 | Findings show `no_sla` unexpectedly | The effective policy matched no enabled rule, or all matching rules are disabled. Inspect the pinned snapshot and the active version's rules. |
 | Findings show `not_evaluated` | The finding predates the rollout and has no snapshot. Run a backfill. |
 | Organization has no default and assets have no assignment | All findings use `fallback_constants`. Set a default policy or assign one; run a recalculation to move existing findings. |

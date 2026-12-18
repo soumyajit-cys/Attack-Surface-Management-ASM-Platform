@@ -54,6 +54,7 @@ from services.findings.sla import (
     sla_event_comment,
 )
 from services.findings.status_filters import RISK_BEARING_STATUSES
+from utils.logger import logger
 
 MODE_BACKFILL = "backfill"
 MODE_RECALCULATE = "recalculate"
@@ -73,6 +74,33 @@ STALE_RUN_MINUTES = 30
 _AUDIT_COMPLETED = "sla_policy.recalculation_completed"
 _AUDIT_ABANDONED = "sla_policy.recalculation_abandoned"
 _SYSTEM_ACTOR = "system:sla_recalculation"
+
+
+class _AbandonedSentinel:
+    """Marker returned by ``_process_batch`` for a terminal abandoned run."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return "ABANDONED"
+
+
+#: Returned by :func:`_process_batch` when ``create_run`` terminally failed the
+#: run as stale. The execution loop stops without writing.
+ABANDONED = _AbandonedSentinel()
+
+
+def _is_abandoned(run: SlaRecalculationRun | None) -> bool:
+    """True when ``create_run`` terminally failed the run as stale.
+
+    Such a run is final: it never runs, writes or changes again. Only a new
+    run may make progress for the organization.
+    """
+    return (
+        run is not None
+        and run.status == "failed"
+        and run.error_detail == "abandoned"
+    )
 
 
 # ── small helpers ───────────────────────────────────────────────────────────
@@ -387,9 +415,12 @@ def _mark_failed(db: Session, run_id: uuid.UUID, detail: str) -> None:
         db.query(SlaRecalculationRun)
         .filter(SlaRecalculationRun.id == run_id)
         .with_for_update()
+        .populate_existing()
         .first()
     )
-    if run is None or run.status == "completed":
+    if run is None or run.status == "completed" or _is_abandoned(run):
+        # A live worker that errors after ``create_run`` abandoned the run must
+        # not resurrect it or rewrite the terminal marker.
         db.commit()
         return
     run.status = "failed"
@@ -398,6 +429,9 @@ def _mark_failed(db: Session, run_id: uuid.UUID, detail: str) -> None:
 
 
 def _finish_run(db: Session, run: SlaRecalculationRun, now: datetime) -> None:
+    if _is_abandoned(run):
+        # Defensive: no status writer may overwrite the terminal marker.
+        return
     run.status = "completed"
     run.finished_at = datetime.now(timezone.utc)
     run.error_detail = None
@@ -525,8 +559,12 @@ def _process_batch(
     bundles: dict[int, SlaBundle],
     default_bundle: SlaBundle,
     now: datetime,
-) -> bool:
-    """Process one batch in its own transaction. Returns True when finished."""
+) -> bool | _AbandonedSentinel:
+    """Process one batch in its own transaction.
+
+    Returns True when finished, ``ABANDONED`` when the run was terminally
+    failed as stale by ``create_run``, and False to continue.
+    """
     # Bound the wait for a concurrent worker (and for PATCH/bulk/rescan row
     # locks) before taking any lock.
     db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
@@ -535,11 +573,18 @@ def _process_batch(
         db.query(SlaRecalculationRun)
         .filter(SlaRecalculationRun.id == run_id)
         .with_for_update()
+        .populate_existing()
         .first()
     )
     if run is None or run.status == "completed":
         db.rollback()
         return True
+    if _is_abandoned(run):
+        # ``create_run`` terminally failed this stale run and started a
+        # replacement. Stop the live worker before it mutates anything.
+        db.rollback()
+        logger.info("sla_recalc_abandoned_noop run_id=%s", run_id)
+        return ABANDONED
     if run.status not in ("pending", "running", "failed"):
         db.rollback()
         return True
@@ -605,6 +650,7 @@ def execute_run(db: Session, run_id: uuid.UUID) -> SlaRecalculationRun:
         db.query(SlaRecalculationRun)
         .filter(SlaRecalculationRun.id == run_id)
         .with_for_update()
+        .populate_existing()
         .first()
     )
     if run is None:
@@ -614,6 +660,12 @@ def execute_run(db: Session, run_id: uuid.UUID) -> SlaRecalculationRun:
         )
     if run.status == "completed":
         db.rollback()
+        return run
+    if _is_abandoned(run):
+        # Terminal stale run: a redelivered task or manual re-invocation must
+        # not run, write or change it. Only a replacement run may proceed.
+        db.rollback()
+        logger.info("sla_recalc_abandoned_noop run_id=%s", run_id)
         return run
 
     if run.started_at is None:
@@ -664,6 +716,8 @@ def execute_run(db: Session, run_id: uuid.UUID) -> SlaRecalculationRun:
                     break
                 time.sleep(0.05 * attempts)
                 continue
+            if finished is ABANDONED:
+                break
             if finished:
                 break
     except Exception as exc:  # noqa: BLE001 - persist a resumable failure

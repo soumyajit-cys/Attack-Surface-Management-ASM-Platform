@@ -4,8 +4,11 @@ The task only owns the session and translates the run id; all batching,
 locking, baselining and audit logic lives in
 :mod:`services.findings.sla_recalc`, which the operator script also calls.
 
-Redelivery is safe: the service resumes a ``pending``/``running``/``failed``
-run from its committed keyset cursor, and a completed run is a no-op.
+Redelivery is safe: the service resumes an ordinary ``pending``/``running``/
+``failed`` run from its committed keyset cursor, and a completed run is a
+no-op. A run terminally failed as ``abandoned`` (a stale run replaced by
+``create_run``) is final: redelivery returns without writing. Start a new run
+instead of re-invoking the abandoned one.
 """
 
 from __future__ import annotations

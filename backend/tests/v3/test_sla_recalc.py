@@ -12,7 +12,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.findings.sla_recalc as recalc
@@ -25,6 +26,7 @@ from models import (
     SlaPolicyAssignment,
     SlaPolicyRule,
     SlaPolicyVersion,
+    SlaRecalculationRun,
 )
 from services.findings.sla import (
     SLA_CHANGE_EVENT_TYPE,
@@ -35,11 +37,13 @@ from services.findings.sla import (
     resolve_for_org,
 )
 from services.findings.sla_recalc import (
+    ABANDONED,
     MODE_BACKFILL,
     MODE_RECALCULATE,
     create_run,
     execute_run,
 )
+from tasks.sla_tasks import recalculate_sla_deadlines
 
 UTC = timezone.utc
 
@@ -889,3 +893,364 @@ def test_events_only_for_changed_non_null_due_dates(db, org):
     _add_version(db, policy, [("high", 5)])
     _run(db, org, MODE_RECALCULATE)
     assert len(_events(db, finding.id)) == 1
+
+
+# ── abandoned runs are terminal (Phase 4b.6 Slice 0) ───────────────────────
+
+_RUN_SNAPSHOT_FIELDS = (
+    "status",
+    "error_detail",
+    "cursor_finding_id",
+    "started_at",
+    "finished_at",
+    "scanned",
+    "would_set",
+    "would_change",
+    "would_baseline",
+    "unchanged",
+    "ineligible",
+    "snapshot_severity_drift",
+    "written",
+    "baselined",
+    "updated_at",
+)
+
+
+def _backdate_run(db, run_id, minutes: int = 31) -> None:
+    db.execute(
+        text(
+            "UPDATE sla_recalculation_runs "
+            "SET updated_at = now() - make_interval(mins => :minutes) "
+            "WHERE id = :run_id"
+        ),
+        {"minutes": minutes, "run_id": run_id},
+    )
+    db.commit()
+    db.expire_all()
+
+
+def _run_snapshot(db, run_id) -> dict:
+    db.expire_all()
+    run = db.get(SlaRecalculationRun, run_id)
+    return {field: getattr(run, field) for field in _RUN_SNAPSHOT_FIELDS}
+
+
+def _findings_snapshot(db, findings) -> list[tuple]:
+    db.expire_all()
+    rows = []
+    for finding in findings:
+        fresh = db.get(Finding, finding.id)
+        rows.append(
+            (
+                fresh.id,
+                fresh.status,
+                fresh.due_date,
+                fresh.sla_evaluated_at,
+                fresh.sla_alerted_at,
+                fresh.sla_evaluation,
+                fresh.sla_policy_version_id,
+            )
+        )
+    return rows
+
+
+def _assert_abandoned_noop(db, run_id, findings) -> None:
+    before_run = _run_snapshot(db, run_id)
+    before_findings = _findings_snapshot(db, findings)
+
+    returned = execute_run(db, run_id)
+    assert returned.status == "failed"
+    assert returned.error_detail == "abandoned"
+
+    result = recalculate_sla_deadlines.apply(args=[str(run_id)]).get()
+    assert result["status"] == "failed"
+    assert result["written"] == before_run["written"]
+    assert result["baselined"] == before_run["baselined"]
+
+    assert _run_snapshot(db, run_id) == before_run
+    assert _findings_snapshot(db, findings) == before_findings
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_abandoned_run_is_terminal_across_replacement_states(
+    db, org, dry_run
+):
+    _make_policy(db, org, [("high", 14)], default=True)
+    asset = _asset(db, org)
+    base = datetime.now(UTC) - timedelta(days=1)
+    findings = [
+        _finding(
+            db,
+            org,
+            asset,
+            first_seen_at=base,
+            created_at=base,
+            title=f"abandoned-{i}",
+            dedupe_key=f"abandoned-{i}",
+        )
+        for i in range(2)
+    ]
+    abandoned = create_run(
+        db,
+        organization_id=org.id,
+        mode=MODE_BACKFILL,
+        dry_run=dry_run,
+        batch_size=1,
+    )
+    db.commit()
+    _backdate_run(db, abandoned.id)
+    replacement = create_run(
+        db,
+        organization_id=org.id,
+        mode=MODE_BACKFILL,
+        dry_run=dry_run,
+        batch_size=1,
+    )
+    db.commit()
+    db.expire_all()
+    stale = db.get(SlaRecalculationRun, abandoned.id)
+    assert stale.status == "failed"
+    assert stale.error_detail == "abandoned"
+    assert stale.started_at is None
+
+    # Replacement is pending: abandoned run stays untouched.
+    _assert_abandoned_noop(db, abandoned.id, findings)
+
+    # Replacement is running: abandoned run stays untouched.
+    rep = db.get(SlaRecalculationRun, replacement.id)
+    rep.status = "running"
+    db.commit()
+    _assert_abandoned_noop(db, abandoned.id, findings)
+
+    # Replacement completes: abandoned run still stays untouched.
+    execute_run(db, replacement.id)
+    db.expire_all()
+    rep = db.get(SlaRecalculationRun, replacement.id)
+    assert rep.status == "completed"
+    _assert_abandoned_noop(db, abandoned.id, findings)
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_live_worker_stops_at_next_batch_after_abandonment(
+    db, org, monkeypatch, dry_run
+):
+    _make_policy(db, org, [("high", 14)], default=True)
+    asset = _asset(db, org)
+    base = datetime.now(UTC) - timedelta(days=1)
+    findings = [
+        _finding(
+            db,
+            org,
+            asset,
+            first_seen_at=base,
+            created_at=base,
+            title=f"live-{i}",
+            dedupe_key=f"live-{i}",
+        )
+        for i in range(3)
+    ]
+    run = create_run(
+        db,
+        organization_id=org.id,
+        mode=MODE_BACKFILL,
+        dry_run=dry_run,
+        batch_size=1,
+    )
+    db.commit()
+
+    original = recalc._process_batch
+    second = _second_session(db)
+    calls = {"n": 0}
+    all_results: list = []
+    replacement_ids: list = []
+    try:
+
+        def wrapper(db_session, run_id, bundles, default_bundle, now):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                # Abandon the live run from a second session between batches.
+                second.execute(
+                    text(
+                        "UPDATE sla_recalculation_runs "
+                        "SET updated_at = now() - make_interval(mins => 31) "
+                        "WHERE id = :run_id"
+                    ),
+                    {"run_id": run_id},
+                )
+                replacement = create_run(
+                    second,
+                    organization_id=org.id,
+                    mode=MODE_BACKFILL,
+                    batch_size=1,
+                )
+                second.commit()
+                replacement_ids.append(replacement.id)
+            result = original(
+                db_session, run_id, bundles, default_bundle, now
+            )
+            all_results.append(result)
+            return result
+
+        monkeypatch.setattr(recalc, "_process_batch", wrapper)
+        execute_run(db, run.id)
+    finally:
+        second.close()
+
+    assert calls["n"] == 2, (calls, all_results)
+    assert all_results == [False, ABANDONED], all_results
+    assert len(replacement_ids) == 1 and replacement_ids[0] != run.id
+    db.expire_all()
+    stopped = db.get(SlaRecalculationRun, run.id)
+    assert stopped.status == "failed"
+    assert stopped.error_detail == "abandoned"
+    assert stopped.scanned == 1
+    assert stopped.cursor_finding_id == findings[0].id
+    # The second batch never ran: no writes to the remaining findings.
+    db.expire_all()
+    first = db.get(Finding, findings[0].id)
+    second_finding = db.get(Finding, findings[1].id)
+    third = db.get(Finding, findings[2].id)
+    assert second_finding.due_date is None
+    assert second_finding.sla_evaluated_at is None
+    assert third.due_date is None
+    assert third.sla_evaluated_at is None
+    if dry_run:
+        assert first.due_date is None
+        assert stopped.written == 0
+    else:
+        assert first.due_date is not None
+        assert stopped.written == 1
+    replacement_row = db.get(SlaRecalculationRun, replacement_ids[0])
+    assert replacement_row.status == "pending"
+
+
+def test_error_after_abandonment_does_not_overwrite_error_detail(
+    db, org, monkeypatch
+):
+    _make_policy(db, org, [("high", 14)], default=True)
+    asset = _asset(db, org)
+    base = datetime.now(UTC) - timedelta(days=1)
+    findings = [
+        _finding(
+            db,
+            org,
+            asset,
+            first_seen_at=base,
+            created_at=base,
+            title=f"err-{i}",
+            dedupe_key=f"err-{i}",
+        )
+        for i in range(2)
+    ]
+    run = create_run(
+        db, organization_id=org.id, mode=MODE_BACKFILL, batch_size=1
+    )
+    db.commit()
+
+    original = recalc._process_batch
+    second = _second_session(db)
+    calls = {"n": 0}
+    try:
+
+        def wrapper(db_session, run_id, bundles, default_bundle, now):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                second.execute(
+                    text(
+                        "UPDATE sla_recalculation_runs "
+                        "SET updated_at = now() - make_interval(mins => 31) "
+                        "WHERE id = :run_id"
+                    ),
+                    {"run_id": run_id},
+                )
+                create_run(
+                    second,
+                    organization_id=org.id,
+                    mode=MODE_BACKFILL,
+                    batch_size=1,
+                )
+                second.commit()
+                raise RuntimeError("simulated error after abandonment")
+            return original(
+                db_session, run_id, bundles, default_bundle, now
+            )
+
+        monkeypatch.setattr(recalc, "_process_batch", wrapper)
+        with pytest.raises(RuntimeError):
+            execute_run(db, run.id)
+    finally:
+        second.close()
+
+    db.expire_all()
+    failed = db.get(SlaRecalculationRun, run.id)
+    assert failed.status == "failed"
+    assert failed.error_detail == "abandoned"
+    assert failed.scanned == 1
+    assert failed.cursor_finding_id == findings[0].id
+    db.expire_all()
+    untouched = db.get(Finding, findings[1].id)
+    assert untouched.due_date is None
+    assert untouched.sla_evaluated_at is None
+
+
+def test_abandonment_waits_for_batch_run_lock(db, org):
+    """``_process_batch`` holds the run row lock through its commit, so
+    ``create_run`` cannot abandon the run in the middle of a batch commit.
+    """
+    _make_policy(db, org, [("high", 14)], default=True)
+    asset = _asset(db, org)
+    base = datetime.now(UTC) - timedelta(days=1)
+    _finding(db, org, asset, first_seen_at=base, created_at=base)
+    run = create_run(
+        db, organization_id=org.id, mode=MODE_BACKFILL, batch_size=1
+    )
+    db.commit()
+    _backdate_run(db, run.id)
+
+    worker = _second_session(db)
+    other = _second_session(db)
+    try:
+        # A batch holds the run row lock until its commit.
+        locked = (
+            worker.query(SlaRecalculationRun)
+            .filter(SlaRecalculationRun.id == run.id)
+            .with_for_update()
+            .one()
+        )
+        locked.status = "running"
+        worker.flush()
+
+        # Abandonment must wait for the same run row lock.
+        other.execute(text("SET LOCAL lock_timeout = '100ms'"))
+        with pytest.raises(OperationalError):
+            create_run(
+                other,
+                organization_id=org.id,
+                mode=MODE_BACKFILL,
+                batch_size=1,
+            )
+        other.rollback()
+        db.expire_all()
+        still = db.get(SlaRecalculationRun, run.id)
+        # The worker's uncommitted batch has not been bypassed: ``create_run``
+        # timed out on the row lock instead of abandoning mid-batch.
+        assert still.status == "pending"
+        assert still.error_detail is None
+
+        worker.commit()
+
+        # Once the batch lock is released, the stale run is abandoned and a
+        # replacement is created; the abandoned row is final from then on.
+        _backdate_run(db, run.id)
+        replacement = create_run(
+            db, organization_id=org.id, mode=MODE_BACKFILL, batch_size=1
+        )
+        db.commit()
+        db.expire_all()
+        abandoned = db.get(SlaRecalculationRun, run.id)
+        assert abandoned.status == "failed"
+        assert abandoned.error_detail == "abandoned"
+        assert replacement.id != run.id
+    finally:
+        worker.close()
+        other.close()
